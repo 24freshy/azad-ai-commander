@@ -47,7 +47,10 @@ let googleTokens = null;
 let googleSessionId = null;
 let tokenVault = null;
 let vaultOperational = false;
-let vaultError = null;\nlet runtimeSecrets = {};\nconst ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET"]);\nfunction secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
+let vaultError = null;
+let runtimeSecrets = {};
+const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET"]);
+function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
 }
@@ -309,7 +312,8 @@ app.post("/api/setup/test-ai", async (req,res) => {
   }
   res.status(502).json({ok:false,tested:false,error:errors.join(" · ")||"No AI provider credentials are configured."});
 });
-\napp.get("/api/agent/status", (_req,res) => res.json({
+
+app.get("/api/agent/status", (_req,res) => res.json({
   ok:true,
   agent:"AZAD AI COMMANDER",
   mode:(secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY")) ? "ai_enabled" : "local_ops",
