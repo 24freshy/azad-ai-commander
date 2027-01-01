@@ -254,6 +254,11 @@ function connectionAudit() {
     checkedAt: new Date().toISOString(),
     google: { configured: google.configured, connected: google.connected, missing: ["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GOOGLE_REDIRECT_URI"].filter(k => !process.env[k]) },
     database: { configured: Boolean(process.env.DATABASE_URL), available: vault.ready, storage: vault.storage, error: vault.error },
+    ai: {
+      gemini: { configured: Boolean(process.env.GEMINI_API_KEY), role: "primary" },
+      groq: { configured: Boolean(process.env.GROQ_API_KEY), role: process.env.GEMINI_API_KEY ? "automatic_fallback" : "primary" },
+      strategy: process.env.GEMINI_API_KEY && process.env.GROQ_API_KEY ? "gemini_primary_groq_fallback" : process.env.GEMINI_API_KEY ? "gemini_only" : process.env.GROQ_API_KEY ? "groq_only" : "local_operations_only"
+    },
     integrations: items.map(x => ({ id:x.id, name:x.name, provider:x.provider, ready:x.status === "credentials_present", missing:x.missing })),
     nextActions: [
       ...(!google.configured ? ["Render Environment में GOOGLE_CLIENT_ID और GOOGLE_CLIENT_SECRET जोड़ें।"] : !google.connected ? ["Dashboard के Google Account सेक्शन से Connect Google दबाकर अनुमति दें।"] : []),
@@ -261,7 +266,17 @@ function connectionAudit() {
     ]
   };
 }
-app.get("/api/agent/status", (_req,res) => res.json({ ok:true, agent:"AZAD AI COMMANDER", mode:(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY) ? "ai_enabled" : "local_ops", capabilities:["connection_audit","google_oauth_handoff","integration_status"], modelProvider:process.env.GEMINI_API_KEY ? "Gemini" : process.env.GROQ_API_KEY ? "Groq" : "Local operations agent" }));
+app.get("/api/agent/status", (_req,res) => res.json({
+  ok:true,
+  agent:"AZAD AI COMMANDER",
+  mode:(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY) ? "ai_enabled" : "local_ops",
+  capabilities:["connection_audit","google_oauth_handoff","integration_status","gemini_groq_failover"],
+  providers:{
+    gemini:{configured:Boolean(process.env.GEMINI_API_KEY),role:"primary"},
+    groq:{configured:Boolean(process.env.GROQ_API_KEY),role:process.env.GEMINI_API_KEY?"automatic_fallback":"primary"}
+  },
+  modelProvider:process.env.GEMINI_API_KEY ? (process.env.GROQ_API_KEY?"Gemini primary · Groq fallback":"Gemini") : process.env.GROQ_API_KEY ? "Groq" : "Local operations agent"
+}));
 app.post("/api/agent/command", (req,res) => {
   if (!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
   if (!agentRateLimit(req)) return res.status(429).json({ok:false,error:"Agent rate limit reached. Wait one minute."});
