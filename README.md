@@ -28,8 +28,8 @@ Credential presence is not proof of OAuth consent, token storage, correct scopes
 
 
 ## Encrypted token vault readiness
-The Google OAuth flow currently keeps access tokens and sessions in process memory. Persistent storage is **not active** until both variables below are configured:
+The Google OAuth flow supports encrypted PostgreSQL persistence. When both variables below are configured and the database initializes successfully, OAuth tokens, account metadata, and the Commander session identifier are encrypted and stored in PostgreSQL. Without an operational vault, OAuth persistence is disabled and the service remains in memory-only mode:
 - `DATABASE_URL` — the Render PostgreSQL **internal** connection URL linked to this web service.
 - `TOKEN_ENCRYPTION_KEY` — a dedicated 32-byte encryption key encoded as 64 hexadecimal characters. Keep it private and back it up securely.
 
-The readiness endpoint reports whether these variables are present; presence alone does not prove database connectivity, schema migration, encryption, or persistence. Do not store OAuth tokens until the vault implementation and its integration tests are complete. The currently provisioned free PostgreSQL database expires on 2027-01-31; do not treat it as permanent storage.
+The `/health` endpoint reports whether the vault is operational, not merely whether variables exist. The service creates its vault table automatically and uses AES-256-GCM authenticated encryption. If initialization fails, OAuth connection will fail closed rather than silently storing tokens in memory. Do not change or lose the encryption key after storing tokens; doing so makes existing records unreadable. The currently provisioned free PostgreSQL database expires on 2027-01-31; do not treat it as permanent storage.
