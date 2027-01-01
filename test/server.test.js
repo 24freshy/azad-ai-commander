@@ -1,0 +1,43 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const app = require("../server");
+
+test("health endpoint returns a healthy service response", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(base + "/health");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.service, "azad-ai-commander");
+});
+
+test("status endpoint exposes modules and integration readiness without secrets", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(base + "/api/status");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.ok(Array.isArray(body.modules) && body.modules.length >= 1);
+  assert.ok(Array.isArray(body.integrations) && body.integrations.length >= 1);
+  assert.equal(body.summary.total, body.integrations.length);
+  assert.equal(body.summary.configured + body.summary.pending, body.summary.total);
+  for (const integration of body.integrations) {
+    assert.ok(["credentials_present", "needs_credentials"].includes(integration.status));
+    assert.equal("secret" in integration, false);
+    assert.ok(Array.isArray(integration.missing));
+  }
+});
+
+test("configuration requirements lists variable names, never values", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/config/requirements`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.integrations.some((item) => item.required.includes("GEMINI_API_KEY")));
+  assert.equal(JSON.stringify(body).includes("sk-"), false);
+});
