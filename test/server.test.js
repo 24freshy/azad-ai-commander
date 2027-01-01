@@ -143,3 +143,34 @@ test("Agent connection verification requires same-origin requests and reports bl
   assert.ok(body.result.setup.some((item) => item.id === "secure_vault" && item.operational === false));
   assert.equal(JSON.stringify(body).includes("TOKEN_ENCRYPTION_KEY="), false);
 });
+
+
+test("AI setup endpoints reject cross-origin requests and fail closed without encrypted storage", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const [path, body] of [
+    ["/api/setup/secret", { key: "GEMINI_API_KEY", value: "not-a-real-key" }],
+    ["/api/setup/test-ai", { provider: "auto" }]
+  ]) {
+    const denied = await fetch(base + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    assert.equal(denied.status, 403, path + " must reject missing Origin");
+    const blocked = await fetch(base + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Origin": "https://127.0.0.1:" + server.address().port },
+      body: JSON.stringify(body)
+    });
+    assert.equal(blocked.status, 503, path + " must fail closed without an operational vault");
+  }
+});
+
+test("AI setup client automatically tests after saving and preserves actionable failures", () => {
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  assert.match(source, /await setupTestAI\(\)/);
+  assert.match(source, /AI connection test असफल/);
+});
