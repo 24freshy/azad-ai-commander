@@ -249,13 +249,35 @@ app.post("/api/analytics/search-console/query", requireGoogleSession, async (req
 });
 
 
-const agentRequests = new Map();
-function agentRateLimit(req) {
-  const key = req.ip || req.socket.remoteAddress || "unknown";
+const requestWindows = new Map();
+function rateLimit(bucket, req, limit, windowMs) {
+  const key = bucket + ":" + (req.ip || req.socket.remoteAddress || "unknown");
   const now = Date.now();
-  const recent = (agentRequests.get(key) || []).filter(t => now - t < 60000);
-  if (recent.length >= 20) return false;
-  recent.push(now); agentRequests.set(key, recent); return true;
+  if (requestWindows.size > 1000) {
+    for (const [id, timestamps] of requestWindows) {
+      const active = timestamps.filter(t => now - t < windowMs);
+      if (active.length) requestWindows.set(id, active); else requestWindows.delete(id);
+    }
+  }
+  const recent = (requestWindows.get(key) || []).filter(t => now - t < windowMs);
+  if (recent.length >= limit) { requestWindows.set(key, recent); return false; }
+  recent.push(now); requestWindows.set(key, recent); return true;
+}
+function agentRateLimit(req) { return rateLimit("agent", req, 20, 60000); }
+async function fetchWithRetry(url, options = {}, { attempts = 3, timeoutMs = 15000 } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+      if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === attempts - 1) return response;
+      await new Promise(resolve => setTimeout(resolve, 250 * (2 ** attempt)));
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts - 1) throw error;
+      await new Promise(resolve => setTimeout(resolve, 250 * (2 ** attempt)));
+    }
+  }
+  throw lastError || new Error("Request failed after retries.");
 }
 function connectionAudit() {
   const items = integrations.map(integrationStatus);
@@ -291,29 +313,70 @@ app.get("/api/setup/status", (req,res) => {
 });
 app.post("/api/setup/secret", async (req,res) => {
   if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!rateLimit("setup",req,8,60000)) return res.status(429).json({ok:false,error:"Setup rate limit reached. Wait one minute."});
   if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
   const key=String(req.body?.key||""); const value=String(req.body?.value||"").trim();
   if(!ALLOWED_SETUP_SECRETS.has(key)) return res.status(400).json({ok:false,error:"This credential is not accepted by the setup vault."});
   if(value.length<8 || value.length>4096) return res.status(400).json({ok:false,error:"Enter a valid credential value."});
-  try { await tokenVault.saveSecret(key,value); runtimeSecrets[key]=value; delete runtimeSecrets.AI_PROVIDER_TESTED; res.json({ok:true,saved:true,key,storage:"encrypted_postgresql",message:"Credential encrypted and saved. Secret value is never returned."}); }
-  catch(error){res.status(503).json({ok:false,error:"Secure credential storage failed: "+error.message});}
+  try {
+    await tokenVault.saveSecret(key,value);
+    runtimeSecrets[key]=value;
+    if(key==="GEMINI_API_KEY" || key==="GROQ_API_KEY") {
+      // Persist invalidation too: otherwise a restart could restore a stale successful-test marker.
+      await tokenVault.saveSecret("AI_PROVIDER_TESTED","");
+      runtimeSecrets.AI_PROVIDER_TESTED="";
+    }
+    res.json({ok:true,saved:true,key,storage:"encrypted_postgresql",message:"Credential encrypted and saved. Secret value is never returned."});
+  } catch(error){res.status(503).json({ok:false,error:"Secure credential storage failed: "+error.message});}
 });
+let aiTestInFlight = null;
 app.post("/api/setup/test-ai", async (req,res) => {
   if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
-  if(!vaultOperational) return res.status(503).json({ok:false,error:"Encrypted storage is not ready."});
-  const requested=String(req.body?.provider||"auto");
-  const order=requested==="groq"?["groq"]:requested==="gemini"?["gemini"]:["gemini","groq"];
-  const errors=[];
-  for(const provider of order){
-    const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY"; const apiKey=secretValue(key); if(!apiKey) continue;
-    try {
-      let ok=false;
-      if(provider==="gemini") { const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}}),signal:AbortSignal.timeout(15000)}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error?.message||"Gemini test failed ("+r.status+")"); ok=Boolean(d.candidates?.[0]?.content?.parts?.length); }
-      else { const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0}),signal:AbortSignal.timeout(15000)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error?.message||"Groq test failed ("+r.status+")");ok=Boolean(d.choices?.[0]?.message?.content); }
-      if(!ok)throw new Error("Provider returned an empty response."); await tokenVault.saveSecret("AI_PROVIDER_TESTED",provider);runtimeSecrets.AI_PROVIDER_TESTED=provider;return res.json({ok:true,provider,tested:true,message:provider+" connection tested successfully."});
-    } catch(error){errors.push(provider+": "+error.message);}
+  if(!rateLimit("setup",req,8,60000)) return res.status(429).json({ok:false,error:"Setup rate limit reached. Wait one minute."});
+  if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted storage is not ready."});
+  if(aiTestInFlight) {
+    const shared = await aiTestInFlight;
+    return res.status(shared.status).json(shared.body);
   }
-  res.status(502).json({ok:false,tested:false,error:errors.join(" · ")||"No AI provider credentials are configured."});
+  aiTestInFlight = (async () => {
+    const requested=String(req.body?.provider||"auto");
+    const order=requested==="groq"?["groq"]:requested==="gemini"?["gemini"]:["gemini","groq"];
+    const errors=[];
+    for(const provider of order){
+      const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY";
+      const apiKey=secretValue(key);
+      if(!apiKey) continue;
+      try {
+        let ok=false;
+        if(provider==="gemini") {
+          const response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(apiKey),{
+            method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})
+          },{attempts:3,timeoutMs:15000});
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok) throw new Error(data.error?.message||"Gemini test failed ("+response.status+")");
+          ok=Boolean(data.candidates?.[0]?.content?.parts?.length);
+        } else {
+          const response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{
+            method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},
+            body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0})
+          },{attempts:3,timeoutMs:15000});
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok) throw new Error(data.error?.message||"Groq test failed ("+response.status+")");
+          ok=Boolean(data.choices?.[0]?.message?.content);
+        }
+        if(!ok) throw new Error("Provider returned an empty response.");
+        await tokenVault.saveSecret("AI_PROVIDER_TESTED",provider);
+        runtimeSecrets.AI_PROVIDER_TESTED=provider;
+        return {status:200,body:{ok:true,provider,tested:true,message:provider+" connection tested successfully."}};
+      } catch(error) { errors.push(provider+": "+error.message); }
+    }
+    return {status:502,body:{ok:false,tested:false,error:errors.join(" · ")||"No AI provider credentials are configured."}};
+  })();
+  try {
+    const result=await aiTestInFlight;
+    return res.status(result.status).json(result.body);
+  } finally { aiTestInFlight=null; }
 });
 
 app.get("/api/agent/status", (_req,res) => res.json({
