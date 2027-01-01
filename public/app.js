@@ -15,8 +15,8 @@ async function load(){
     if(dot)dot.style.background='#83c59b';
     setText(updated,'Updated '+new Date(data.timestamp||Date.now()).toLocaleString());
     setText(summary,(Number(data.summary.configured)||0)+' of '+(Number(data.summary.total)||data.integrations.length)+' integrations configured');
-    if(modules)modules.innerHTML=data.modules.map(m=>'<article class="module"><div class="tag">'+escapeHtml(String(m.status||'pending').replaceAll('_',' '))+'</div><h3>'+escapeHtml(m.name||'Module')+'</h3><p>'+escapeHtml(m.description||'')}</p></article>').join('');
-    if(integrations)integrations.innerHTML=data.integrations.map(i=>'<article class="integration"><div><strong>'+escapeHtml(i.name||'Integration')+'</strong><p>'+escapeHtml(i.provider||'')}</p></div><span class="pill '+(i.status==='credentials_present'?'ready':'pending')+'">'+(i.status==='credentials_present'?'Credentials present':'Needs setup')+'</span><a href="'+safeUrl(i.docs)+'" target="_blank" rel="noopener noreferrer">Setup guide ↗</a></article>').join('');
+    if(modules)modules.innerHTML=data.modules.map(m=>'<article class="module"><div class="tag">'+escapeHtml(String(m.status||'pending').replaceAll('_',' '))+'</div><h3>'+escapeHtml(m.name||'Module')+'</h3><p>'+escapeHtml(m.description||'')+'</p></article>').join('');
+    if(integrations)integrations.innerHTML=data.integrations.map(i=>'<article class="integration"><div><strong>'+escapeHtml(i.name||'Integration')+'</strong><p>'+escapeHtml(i.provider||'')+'</p></div><span class="pill '+(i.status==='credentials_present'?'ready':'pending')+'">'+(i.status==='credentials_present'?'Credentials present':'Needs setup')+'</span><a href="'+safeUrl(i.docs)+'" target="_blank" rel="noopener noreferrer">Setup guide ↗</a></article>').join('');
   }catch(error){
     setText(health,'Service unavailable');
     setText(updated,error&&error.message?error.message:'Unable to load service status');
