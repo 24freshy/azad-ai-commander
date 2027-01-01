@@ -22,6 +22,8 @@ test("status endpoint exposes modules and integration readiness without secrets"
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.ok(Array.isArray(body.modules) && body.modules.length >= 1);
+  assert.ok(body.modules.some((item) => item.id === "video" && item.status === "missing_worker_connection"));
+  assert.ok(body.modules.every((item) => item.status !== "ready_for_connection"));
   assert.ok(Array.isArray(body.integrations) && body.integrations.length >= 1);
   assert.equal(body.summary.total, body.integrations.length);
   assert.equal(body.summary.configured + body.summary.pending, body.summary.total);
