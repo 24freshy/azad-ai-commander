@@ -189,7 +189,10 @@ app.get("/auth/google/callback", async (req, res) => {
   }
 });
 app.get("/api/account/google", (req, res) => {
-  if (!hasGoogleSession(req)) return res.json({ ...googleAccountStatus(), authenticated: false, connected: false });
+  if (!hasGoogleSession(req)) {
+    const status = googleAccountStatus();
+    return res.json({ configured: status.configured, connected: false, authenticated: false, account: null, connectedAt: null, storage: status.storage, vault: status.vault });
+  }
   res.json({ ...googleAccountStatus(), authenticated: true });
 });
 app.post("/api/account/google/disconnect", async (req, res) => {
@@ -348,7 +351,11 @@ app.post("/api/agent/chat", async (req,res) => {
     } else if (process.env.GROQ_API_KEY) {
       answer=await askGroq(); provider="Groq";
     } else {
-      return res.json({ok:true,provider:"Local operations agent",answer:"मैंने लाइव कनेक्शन स्थिति जाँच ली है। Google OAuth credentials अभी अनुपस्थित हैं; PostgreSQL उपलब्ध है लेकिन DATABASE_URL सेट नहीं है। पहले Connection Audit चलाएँ। API keys इस चैट में न भेजें।",audit});
+      const connected = audit.google.connected && Boolean(googleSessionId);
+      const vaultReady = audit.database.available;
+      const missing = audit.integrations.filter(x => !x.ready).map(x => x.name);
+      const answer = "लाइव जाँच पूरी।\\nGoogle OAuth credentials: " + (audit.google.configured ? "configured" : "missing") + ".\\nGoogle account authorization: " + (connected ? "active" : "pending") + ".\\nEncrypted PostgreSQL vault: " + (vaultReady ? "ready" : "not ready") + ".\\nAI providers: " + (audit.ai.gemini.configured ? "Gemini ready" : "Gemini key missing") + " / " + (audit.ai.groq.configured ? "Groq ready" : "Groq key missing") + ".\\nOther integrations needing setup: " + (missing.length ? missing.join(", ") : "none") + ". API keys केवल Render Environment में डालें, चैट में नहीं।";
+      return res.json({ok:true,provider:"Local operations agent",answer,audit});
     }
     res.json({ok:true,provider,answer,audit});
   } catch(error) { res.status(502).json({ok:false,error:"AI Agent provider error: "+error.message}); }
