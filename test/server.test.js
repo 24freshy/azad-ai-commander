@@ -25,6 +25,8 @@ test("status endpoint exposes modules and integration readiness without secrets"
   assert.ok(Array.isArray(body.integrations) && body.integrations.length >= 1);
   assert.equal(body.summary.total, body.integrations.length);
   assert.equal(body.summary.configured + body.summary.pending, body.summary.total);
+  assert.equal(typeof body.vault.ready, "boolean");
+  assert.equal(typeof body.vault.databaseConfigured, "boolean");
   for (const integration of body.integrations) {
     assert.ok(["credentials_present", "needs_credentials"].includes(integration.status));
     assert.equal("secret" in integration, false);
