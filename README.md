@@ -25,3 +25,11 @@ Set secrets in Render Dashboard → azad-ai-commander → Environment. Never com
 | Groq | `GROQ_API_KEY` |
 
 Credential presence is not proof of OAuth consent, token storage, correct scopes, or live API data. Those flows must be implemented and verified separately.
+
+
+## Encrypted token vault readiness
+The Google OAuth flow currently keeps access tokens and sessions in process memory. Persistent storage is **not active** until both variables below are configured:
+- `DATABASE_URL` — the Render PostgreSQL **internal** connection URL linked to this web service.
+- `TOKEN_ENCRYPTION_KEY` — a dedicated 32-byte encryption key encoded as 64 hexadecimal characters. Keep it private and back it up securely.
+
+The readiness endpoint reports whether these variables are present; presence alone does not prove database connectivity, schema migration, encryption, or persistence. Do not store OAuth tokens until the vault implementation and its integration tests are complete. The currently provisioned free PostgreSQL database expires on 2027-01-31; do not treat it as permanent storage.
