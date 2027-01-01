@@ -186,7 +186,7 @@ app.get("/auth/google/callback", async (req, res) => {
   }
 });
 app.get("/api/account/google", (req, res) => {
-  if (!hasGoogleSession(req)) return res.json({ configured: googleConfigReady(), authenticated: false, connected: false, storage: "memory_only_until_persistent_token_vault_is_configured" });
+  if (!hasGoogleSession(req)) return res.json({ ...googleAccountStatus(), authenticated: false, connected: false });
   res.json({ ...googleAccountStatus(), authenticated: true });
 });
 app.post("/api/account/google/disconnect", async (req, res) => {
