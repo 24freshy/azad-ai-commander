@@ -180,7 +180,7 @@ app.get("/auth/google/callback", async (req, res) => {
     googleAccount = { email: profile.email || null, channelTitle: channel?.snippet?.title || null, channelId: channel?.id || null, connectedAt: new Date().toISOString() };
     googleSessionId = crypto.randomBytes(32).toString("hex");
     await persistGoogleState();
-    res.append("Set-Cookie", "azad_commander_session=" + googleSessionId + "." + sessionSignature(googleSessionId) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=86400");
+    res.append("Set-Cookie", "azad_commander_session=" + googleSessionId + "." + sessionSignature(googleSessionId) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000");
     res.redirect("/?google=connected");
   } catch (error) {
     googleTokens = null;
