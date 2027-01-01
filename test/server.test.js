@@ -85,3 +85,19 @@ test("Google OAuth routes fail safely when credentials are absent", async (t) =>
   const response = await fetch(`http://127.0.0.1:${server.address().port}/auth/google`, { redirect: "manual" });
   assert.equal(response.status, 503);
 });
+
+
+test("token vault readiness is explicit and never exposes secret values", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const health = await (await fetch(base + "/health")).json();
+  assert.equal(health.vault.ready, false);
+  assert.equal(health.vault.databaseConfigured, false);
+  assert.equal(health.vault.encryptionKeyConfigured, false);
+  const status = await (await fetch(base + "/api/status")).json();
+  const vault = status.integrations.find((item) => item.id === "secure_vault");
+  assert.ok(vault);
+  assert.deepEqual(vault.missing.sort(), ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"]);
+  assert.equal(JSON.stringify(health).includes("postgres://"), false);
+});
