@@ -20,7 +20,8 @@ const integrations = [
   { id: "search_console", name: "Google Search Console", provider: "Google", required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"], docs: "https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" },
   { id: "meta", name: "Facebook / Instagram Graph API", provider: "Meta", required: ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"], docs: "https://developers.facebook.com/apps/" },
   { id: "gemini", name: "Gemini AI", provider: "Google AI", required: ["GEMINI_API_KEY"], docs: "https://aistudio.google.com/app/apikey" },
-  { id: "groq", name: "Groq AI", provider: "Groq", required: ["GROQ_API_KEY"], docs: "https://console.groq.com/keys" }
+  { id: "groq", name: "Groq AI", provider: "Groq", required: ["GROQ_API_KEY"], docs: "https://console.groq.com/keys" },
+  { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
 ];
 const modules = [
   { id: "youtube", name: "YouTube Studio", status: "ready_for_connection", description: "Channel workflow and video production controls" },
@@ -89,8 +90,15 @@ async function googleFetch(url, token) {
   if (!response.ok) throw new Error(body.error_description || body.error?.message || "Google API request failed (" + response.status + ")");
   return body;
 }
+function vaultStatus() {
+  const databaseConfigured = Boolean(process.env.DATABASE_URL);
+  const encryptionKeyConfigured = Boolean(process.env.TOKEN_ENCRYPTION_KEY);
+  const ready = databaseConfigured && encryptionKeyConfigured;
+  return { ready, databaseConfigured, encryptionKeyConfigured, storage: ready ? "vault_configuration_present_database_connection_and_encryption_not_yet_verified" : "memory_only_until_persistent_token_vault_is_configured" };
+}
 function googleAccountStatus() {
-  return { configured: googleConfigReady(), connected: Boolean(googleAccount), connectedAt: googleAccount?.connectedAt || null, storage: "memory_only_until_persistent_token_vault_is_configured" };
+  const vault = vaultStatus();
+  return { configured: googleConfigReady(), connected: Boolean(googleAccount), connectedAt: googleAccount?.connectedAt || null, storage: vault.storage, vault };
 }
 function isSameOriginRequest(req) {
   const origin = req.get("origin");
@@ -188,7 +196,7 @@ app.post("/api/analytics/search-console/query", requireGoogleSession, async (req
   } catch (error) { res.status(502).json({ ok: false, error: error.message }); }
 });
 
-app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", timestamp: new Date().toISOString() }));
+app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), timestamp: new Date().toISOString() }));
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
   res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, summary: { total: statuses.length, configured: statuses.filter(x => x.status === "credentials_present").length, pending: statuses.filter(x => x.status !== "credentials_present").length } });
