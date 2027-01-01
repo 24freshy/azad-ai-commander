@@ -62,3 +62,26 @@ test("Google disconnect rejects requests without a same-origin Origin header", a
   const body = await response.json();
   assert.equal(body.ok, false);
 });
+
+test("private analytics endpoints reject unauthenticated visitors", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const youtube = await fetch(base + "/api/analytics/youtube");
+  assert.equal(youtube.status, 401);
+  const sites = await fetch(base + "/api/analytics/search-console/sites");
+  assert.equal(sites.status, 401);
+  const query = await fetch(base + "/api/analytics/search-console/query", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ siteUrl: "https://example.com/" })
+  });
+  assert.equal(query.status, 401);
+});
+
+test("Google OAuth routes fail safely when credentials are absent", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/auth/google`, { redirect: "manual" });
+  assert.equal(response.status, 503);
+});
