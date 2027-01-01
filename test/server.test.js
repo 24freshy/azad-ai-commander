@@ -29,6 +29,8 @@ test("status endpoint exposes modules and integration readiness without secrets"
     assert.ok(["credentials_present", "needs_credentials"].includes(integration.status));
     assert.equal("secret" in integration, false);
     assert.ok(Array.isArray(integration.missing));
+    assert.ok(Array.isArray(integration.required));
+    assert.ok(integration.required.length >= integration.missing.length);
   }
 });
 
