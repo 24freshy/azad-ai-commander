@@ -132,7 +132,7 @@ function vaultStatus() {
 }
 function googleAccountStatus() {
   const vault = vaultStatus();
-  return { configured: googleConfigReady(), connected: Boolean(googleAccount), connectedAt: googleAccount?.connectedAt || null, storage: vault.storage, vault };
+  return { configured: googleConfigReady(), connected: Boolean(googleAccount), connectedAt: googleAccount?.connectedAt || null, account: googleAccount ? { email: googleAccount.email, channelTitle: googleAccount.channelTitle, channelId: googleAccount.channelId } : null, storage: vault.storage, vault };
 }
 function isSameOriginRequest(req) {
   const origin = req.get("origin");
