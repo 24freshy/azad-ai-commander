@@ -190,8 +190,8 @@ app.get("/auth/google/callback", async (req, res) => {
 });
 app.get("/api/account/google", (req, res) => {
   if (!hasGoogleSession(req)) {
-    const status = googleAccountStatus();
-    return res.json({ configured: status.configured, connected: false, authenticated: false, account: null, connectedAt: null, storage: status.storage, vault: status.vault });
+    const { account, connectedAt, ...publicStatus } = googleAccountStatus();
+    return res.json({ ...publicStatus, connected: false, authenticated: false });
   }
   res.json({ ...googleAccountStatus(), authenticated: true });
 });
