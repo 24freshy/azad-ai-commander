@@ -32,4 +32,22 @@ function escapeHtml(value){
 function safeUrl(value){
   try{const url=new URL(value);return url.protocol==='https:'?escapeHtml(url.href):'#';}catch{return '#';}
 }
+
+async function loadGoogleAccount(){
+  const status=document.getElementById('google-account-status');
+  const connect=document.getElementById('google-connect');
+  const disconnect=document.getElementById('google-disconnect');
+  if(!status)return;
+  try{
+    const response=await fetch('/api/account/google',{cache:'no-store'});
+    const data=await response.json();
+    if(!data.configured){status.textContent='Google OAuth credentials are not configured in the server environment.';if(connect)connect.setAttribute('aria-disabled','true');if(connect)connect.classList.add('disabled');return;}
+    if(data.connected){status.textContent='Connected: '+(data.account.email||'Google account')+(data.account.channelTitle?' · YouTube: '+data.account.channelTitle:' · No YouTube channel found');if(connect)connect.hidden=true;if(disconnect)disconnect.hidden=false;}
+    else{status.textContent='Not connected. Authorize Google to link your account.';if(connect)connect.hidden=false;}
+  }catch{status.textContent='Unable to check Google account connection.';}
+  if(disconnect)disconnect.addEventListener('click',async()=>{disconnect.disabled=true;try{await fetch('/api/account/google/disconnect',{method:'POST'});await loadGoogleAccount();}finally{disconnect.disabled=false;}},{once:true});
+}
+const query=new URLSearchParams(location.search);
+if(query.has('google')){const n=document.getElementById('google-account-status');if(n)n.textContent=query.get('google')==='connected'?'Google account connected successfully.':query.get('google')==='denied'?'Google authorization was cancelled.':'Google connection failed. Check OAuth configuration and API permissions.';history.replaceState({},'',location.pathname);}
 load();
+loadGoogleAccount();
