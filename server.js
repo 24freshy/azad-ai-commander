@@ -174,7 +174,9 @@ app.get("/auth/google/callback", async (req, res) => {
       googleFetch("https://youtube.googleapis.com/youtube/v3/channels?part=snippet&mine=true", tokenData.access_token)
     ]);
     const channel = channels.items?.[0];
-    googleTokens = { accessToken: tokenData.access_token, refreshToken: tokenData.refresh_token || null, expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000, scope: tokenData.scope || "" };
+    const refreshToken = tokenData.refresh_token || googleTokens?.refreshToken || null;
+    if (!refreshToken) throw new Error("Google did not issue an offline refresh token. Reconnect and approve offline access.");
+    googleTokens = { accessToken: tokenData.access_token, refreshToken, expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000, scope: tokenData.scope || "" };
     googleAccount = { email: profile.email || null, channelTitle: channel?.snippet?.title || null, channelId: channel?.id || null, connectedAt: new Date().toISOString() };
     googleSessionId = crypto.randomBytes(32).toString("hex");
     await persistGoogleState();
