@@ -47,7 +47,7 @@ let googleTokens = null;
 let googleSessionId = null;
 let tokenVault = null;
 let vaultOperational = false;
-let vaultError = null;
+let vaultError = null;\nlet runtimeSecrets = {};\nconst ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET"]);\nfunction secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
 }
@@ -260,9 +260,9 @@ function connectionAudit() {
     google: { configured: google.configured, connected: google.connected, missing: ["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GOOGLE_REDIRECT_URI"].filter(k => !process.env[k]) },
     database: { configured: Boolean(process.env.DATABASE_URL), available: vault.ready, storage: vault.storage, error: vault.error },
     ai: {
-      gemini: { configured: Boolean(process.env.GEMINI_API_KEY), role: "primary" },
-      groq: { configured: Boolean(process.env.GROQ_API_KEY), role: process.env.GEMINI_API_KEY ? "automatic_fallback" : "primary" },
-      strategy: process.env.GEMINI_API_KEY && process.env.GROQ_API_KEY ? "gemini_primary_groq_fallback" : process.env.GEMINI_API_KEY ? "gemini_only" : process.env.GROQ_API_KEY ? "groq_only" : "local_operations_only"
+      gemini: { configured: Boolean(secretValue("GEMINI_API_KEY")), role: "primary" },
+      groq: { configured: Boolean(secretValue("GROQ_API_KEY")), role: secretValue("GEMINI_API_KEY") ? "automatic_fallback" : "primary" },
+      strategy: secretValue("GEMINI_API_KEY") && secretValue("GROQ_API_KEY") ? "gemini_primary_groq_fallback" : process.env.GEMINI_API_KEY ? "gemini_only" : secretValue("GROQ_API_KEY") ? "groq_only" : "local_operations_only"
     },
     integrations: items.map(x => ({ id:x.id, name:x.name, provider:x.provider, ready:x.status === "credentials_present", missing:x.missing })),
     nextActions: [
@@ -271,7 +271,45 @@ function connectionAudit() {
     ]
   };
 }
-app.get("/api/agent/status", (_req,res) => res.json({
+
+app.get("/api/setup/status", (req,res) => {
+  const google = googleAccountStatus();
+  const aiTested = Boolean(runtimeSecrets.AI_PROVIDER_TESTED);
+  const aiReady = Boolean(secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY"));
+  const steps = [
+    { id:"storage", title:"Secure storage", ready:vaultStatus().ready, detail:vaultStatus().ready?"Encrypted PostgreSQL vault operational":"Database or encryption vault needs attention" },
+    { id:"google", title:"Google account", ready:Boolean(google.connected && hasGoogleSession(req)), detail:google.connected && hasGoogleSession(req)?"Google account authorized":"One-time Google permission required" },
+    { id:"ai", title:"AI engine", ready:aiReady && aiTested, detail:!aiReady?"Add Gemini or Groq API key":aiTested?"AI provider tested successfully":"Run the AI connection test" }
+  ];
+  res.json({ok:true,steps,providers:{gemini:Boolean(secretValue("GEMINI_API_KEY")),groq:Boolean(secretValue("GROQ_API_KEY")),tested:aiTested,testedProvider:runtimeSecrets.AI_PROVIDER_TESTED||null},complete:steps.every(x=>x.ready),optional:{meta:Boolean(secretValue("META_APP_ID")&&secretValue("META_APP_SECRET"))}});
+});
+app.post("/api/setup/secret", async (req,res) => {
+  if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
+  const key=String(req.body?.key||""); const value=String(req.body?.value||"").trim();
+  if(!ALLOWED_SETUP_SECRETS.has(key)) return res.status(400).json({ok:false,error:"This credential is not accepted by the setup vault."});
+  if(value.length<8 || value.length>4096) return res.status(400).json({ok:false,error:"Enter a valid credential value."});
+  try { await tokenVault.saveSecret(key,value); runtimeSecrets[key]=value; delete runtimeSecrets.AI_PROVIDER_TESTED; res.json({ok:true,saved:true,key,storage:"encrypted_postgresql",message:"Credential encrypted and saved. Secret value is never returned."}); }
+  catch(error){res.status(503).json({ok:false,error:"Secure credential storage failed: "+error.message});}
+});
+app.post("/api/setup/test-ai", async (req,res) => {
+  if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!vaultOperational) return res.status(503).json({ok:false,error:"Encrypted storage is not ready."});
+  const requested=String(req.body?.provider||"auto");
+  const order=requested==="groq"?["groq"]:requested==="gemini"?["gemini"]:["gemini","groq"];
+  const errors=[];
+  for(const provider of order){
+    const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY"; const apiKey=secretValue(key); if(!apiKey) continue;
+    try {
+      let ok=false;
+      if(provider==="gemini") { const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}}),signal:AbortSignal.timeout(15000)}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error?.message||"Gemini test failed ("+r.status+")"); ok=Boolean(d.candidates?.[0]?.content?.parts?.length); }
+      else { const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0}),signal:AbortSignal.timeout(15000)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error?.message||"Groq test failed ("+r.status+")");ok=Boolean(d.choices?.[0]?.message?.content); }
+      if(!ok)throw new Error("Provider returned an empty response."); await tokenVault.saveSecret("AI_PROVIDER_TESTED",provider);runtimeSecrets.AI_PROVIDER_TESTED=provider;return res.json({ok:true,provider,tested:true,message:provider+" connection tested successfully."});
+    } catch(error){errors.push(provider+": "+error.message);}
+  }
+  res.status(502).json({ok:false,tested:false,error:errors.join(" · ")||"No AI provider credentials are configured."});
+});
+\napp.get("/api/agent/status", (_req,res) => res.json({
   ok:true,
   agent:"AZAD AI COMMANDER",
   mode:(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY) ? "ai_enabled" : "local_ops",
@@ -317,7 +355,7 @@ app.post("/api/agent/chat", async (req,res) => {
   const audit = connectionAudit();
   const system = "You are AZAD AI COMMANDER, a practical operations agent. Reply in Hindi. You can inspect only the supplied connection status and explain the next safe steps. Never claim to have changed credentials, connected accounts, deployed code, or run tools unless the supplied result proves it. Never request secrets in chat. Google OAuth requires the user to authorize the Google consent screen. Current audited status: " + JSON.stringify(audit);
   async function askGemini() {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY), {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
       method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.2,maxOutputTokens:700}}),
       signal:AbortSignal.timeout(20000)
@@ -330,7 +368,7 @@ app.post("/api/agent/chat", async (req,res) => {
   }
   async function askGroq() {
     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
-      method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},
+      method:"POST",headers:{"Authorization":"Bearer "+secretValue("GROQ_API_KEY"),"Content-Type":"application/json"},
       body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"system",content:system},{role:"user",content:message}],temperature:0.2,max_tokens:700}),
       signal:AbortSignal.timeout(20000)
     });
@@ -342,13 +380,13 @@ app.post("/api/agent/chat", async (req,res) => {
   }
   try {
     let answer, provider;
-    if (process.env.GEMINI_API_KEY) {
+    if (secretValue("GEMINI_API_KEY")) {
       try { answer=await askGemini(); provider="Gemini"; }
       catch (primaryError) {
-        if (!process.env.GROQ_API_KEY) throw primaryError;
+        if (!secretValue("GROQ_API_KEY")) throw primaryError;
         answer=await askGroq(); provider="Groq (Gemini fallback)";
       }
-    } else if (process.env.GROQ_API_KEY) {
+    } else if (secretValue("GROQ_API_KEY")) {
       answer=await askGroq(); provider="Groq";
     } else {
       const connected = audit.google.connected && Boolean(googleSessionId);
