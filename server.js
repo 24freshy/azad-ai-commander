@@ -35,7 +35,7 @@ function integrationStatus(item) {
 
 const GOOGLE_SCOPES = [
   "openid",
-  "email",
+  "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
   "https://www.googleapis.com/auth/webmasters.readonly"
@@ -158,7 +158,7 @@ app.post("/api/account/google/disconnect", (req, res) => {
 app.get("/api/analytics/youtube", requireGoogleSession, async (req, res) => {
   const endDate = String(req.query.endDate || new Date().toISOString().slice(0, 10));
   const startDate = String(req.query.startDate || new Date(Date.now() - 27 * 86400000).toISOString().slice(0, 10));
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate) || startDate > endDate) return res.status(400).json({ ok: false, error: "Use valid YYYY-MM-DD startDate and endDate values." });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) return res.status(400).json({ ok: false, error: "Use valid YYYY-MM-DD startDate and endDate values." });
   try {
     const token = await getGoogleAccessToken();
     const url = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
@@ -178,7 +178,7 @@ app.post("/api/analytics/search-console/query", requireGoogleSession, async (req
   const siteUrl = String(req.body?.siteUrl || "");
   const startDate = String(req.body?.startDate || new Date(Date.now() - 27 * 86400000).toISOString().slice(0, 10));
   const endDate = String(req.body?.endDate || new Date().toISOString().slice(0, 10));
-  if (!siteUrl || siteUrl.length > 2048 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate) || startDate > endDate) return res.status(400).json({ ok: false, error: "A valid Search Console siteUrl and YYYY-MM-DD date range are required." });
+  if (!siteUrl || siteUrl.length > 2048 || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) return res.status(400).json({ ok: false, error: "A valid Search Console siteUrl and YYYY-MM-DD date range are required." });
   try {
     const token = await getGoogleAccessToken();
     const response = await fetch("https://www.googleapis.com/webmasters/v3/sites/" + encodeURIComponent(siteUrl) + "/searchAnalytics/query", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ startDate, endDate, dimensions: ["query"], rowLimit: 25 }) });
