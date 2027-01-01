@@ -146,6 +146,7 @@ function isSameOriginRequest(req) {
 }
 app.get("/auth/google", (req, res) => {
   if (!googleConfigReady()) return res.status(503).send("Google OAuth is not configured. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI in Render Environment.");
+  if (!vaultOperational) return res.status(503).send("Secure token storage is not operational. Configure DATABASE_URL and verify the encrypted PostgreSQL vault before connecting Google.");
   const state = crypto.randomBytes(32).toString("hex");
   const signature = signState(state);
   res.setHeader("Set-Cookie", "azad_google_oauth=" + state + "." + signature + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google/callback; Max-Age=600");
@@ -269,16 +270,24 @@ app.post("/api/agent/command", (req,res) => {
     const audit = connectionAudit();
     const setup = integrations.map(item => {
       const missing = item.required.filter(key => !process.env[key]);
-      const connected = item.id === "secure_vault" ? vaultStatus().ready : item.id === "youtube" || item.id === "youtube_analytics" || item.id === "search_console" ? Boolean(googleAccount && hasGoogleSession(req)) : false;
-      return { id:item.id, name:item.name, configured:missing.length===0, connected, missing, setupUrl:item.id==="youtube"||item.id==="youtube_analytics"||item.id==="search_console" ? "https://console.cloud.google.com/apis/credentials" : item.id==="gemini" ? "https://aistudio.google.com/app/apikey" : item.id==="groq" ? "https://console.groq.com/keys" : item.id==="meta" ? "https://developers.facebook.com/apps/" : item.id==="secure_vault" ? "https://dashboard.render.com/d/dpg-dcrte5mi0phs73chf9ag-a" : null };
+      const isGoogle = ["youtube","youtube_analytics","search_console"].includes(item.id);
+      const vault = item.id === "secure_vault";
+      const credentialsPresent = missing.length === 0;
+      const operational = vault ? vaultStatus().ready : isGoogle ? Boolean(googleAccount && hasGoogleSession(req)) : false;
+      const status = vault ? (operational ? "operational" : "blocked") : isGoogle ? (operational ? "connected" : credentialsPresent ? "authorization_required" : "credentials_missing") : credentialsPresent ? "credentials_present_authorization_required" : "credentials_missing";
+      const setupUrl = isGoogle ? "https://console.cloud.google.com/apis/credentials" : item.id==="gemini" ? "https://aistudio.google.com/app/apikey" : item.id==="groq" ? "https://console.groq.com/keys" : item.id==="meta" ? "https://developers.facebook.com/apps/" : vault ? "https://dashboard.render.com/d/dpg-dcrte5mi0phs73chf9ag-a" : null;
+      return { id:item.id, name:item.name, configured:credentialsPresent, connected:operational, operational, status, missing, setupUrl };
     });
-    return res.json({ok:true,tool:command,result:{...audit,setup,verifiedAt:new Date().toISOString(),summary:{total:setup.length,configured:setup.filter(x=>x.configured).length,connected:setup.filter(x=>x.connected).length,blocked:setup.filter(x=>!x.configured).length},agentCanProceed:setup.every(x=>x.configured)}});
+    const allCredentialsPresent = setup.every(x=>x.configured);
+    const allConnectionsVerified = setup.every(x=>x.operational);
+    return res.json({ok:true,tool:command,result:{...audit,setup,verifiedAt:new Date().toISOString(),summary:{total:setup.length,configured:setup.filter(x=>x.configured).length,connected:setup.filter(x=>x.connected).length,blocked:setup.filter(x=>!x.operational).length},allCredentialsPresent,allConnectionsVerified,agentCanProceed:allConnectionsVerified}});
   }
   if (command === "google_connect") {
-    if (!googleConfigReady()) return res.status(409).json({ok:false,error:"Google OAuth credentials are missing. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Render Environment first.",required:["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"]});
-    return res.json({ok:true,tool:"google_oauth_handoff",url:"/auth/google",message:"Google authorization is ready. Continue with the secure Google consent screen."});
+    if (!googleConfigReady()) return res.status(409).json({ok:false,error:"Google OAuth credentials are missing. Configure GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Render Environment.",setupUrl:"https://dashboard.render.com/web/srv-dcrsslh42hec73bldd50"});
+    if (!vaultOperational) return res.status(409).json({ok:false,error:"Google connection is paused for security. Configure DATABASE_URL and confirm the encrypted PostgreSQL vault is operational first.",setupUrl:"https://dashboard.render.com/d/dpg-dcrte5mi0phs73chf9ag-a"});
+    return res.json({ok:true,tool:"google_oauth_handoff",url:"/auth/google",message:"Secure storage is ready. Continue with Google consent and approve the requested read-only scopes."});
   }
-  return res.status(400).json({ok:false,error:"Unsupported agent command. Available commands: connection_audit, google_connect."});
+  return res.status(400).json({ok:false,error:"Unsupported agent command. Available commands: connection_audit, setup_check, verify_connections, google_connect."});
 });
 app.post("/api/agent/chat", async (req,res) => {
   if (!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
