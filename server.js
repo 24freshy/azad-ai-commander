@@ -97,7 +97,9 @@ app.get("/auth/google/callback", async (req, res) => {
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ code: String(req.query.code), client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: process.env.GOOGLE_REDIRECT_URI, grant_type: "authorization_code" }) });
     const tokenData = await tokenResponse.json();
     if (!tokenResponse.ok || !tokenData.access_token) throw new Error(tokenData.error_description || "Google token exchange failed.");
-    const grantedScopes = String(tokenData.scope || "").split(/\\s+/).filter(Boolean);\n    if (!GOOGLE_SCOPES.every((scope) => grantedScopes.includes(scope))) throw new Error("Google did not grant every requested read-only scope.");\n    const [profile, channels] = await Promise.all([
+    const grantedScopes = String(tokenData.scope || "").split(/\s+/).filter(Boolean);
+    if (!GOOGLE_SCOPES.every((scope) => grantedScopes.includes(scope))) throw new Error("Google did not grant every requested read-only scope.");
+    const [profile, channels] = await Promise.all([
       googleFetch("https://openidconnect.googleapis.com/v1/userinfo", tokenData.access_token),
       googleFetch("https://youtube.googleapis.com/youtube/v3/channels?part=snippet&mine=true", tokenData.access_token)
     ]);
