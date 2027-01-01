@@ -17,7 +17,7 @@ async function agentInit(){
   const p=d.providers||{};
   const gemini=p.gemini?.configured?'Gemini ready':'Gemini missing';
   const groq=p.groq?.configured?(p.groq.role==='automatic_fallback'?'Groq fallback ready':'Groq ready'):'Groq missing';
-  txt('agent-mode','Agent engine: '+d.mode.replaceAll('_',' ')+' · '+gemini+' · '+groq);
+  txt('agent-mode','Agent engine: '+d.mode.replaceAll('_',' ')+' · '+gemini+' · '+groq);txt('seo-ai-status',p.gemini?.configured?'Gemini primary is configured'+(p.groq?.configured?' · Groq fallback configured':' · Groq fallback not configured')+'. AI key test status is shown in Initial Setup.':p.groq?.configured?'Groq is configured as the active AI provider. Test status is shown in Initial Setup.':'No AI provider configured yet. Add Gemini or Groq in Initial Setup.');
  }catch{txt('agent-mode','Agent status unavailable')}
 }
 function agentShow(value){
