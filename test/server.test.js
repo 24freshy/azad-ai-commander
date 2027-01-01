@@ -51,7 +51,7 @@ test("Google account status never exposes personal account metadata", async (t) 
   assert.equal(typeof body.configured, "boolean");
   assert.equal(body.connected, false);
   assert.equal(body.account, undefined);
-  assert.equal(body.storage, "memory_only_until_persistent_token_vault_is_configured");
+  assert.equal(body.storage, "memory_only_until_persistent_token_vault_is_operational");
 });
 
 test("Google disconnect rejects requests without a same-origin Origin header", async (t) => {
