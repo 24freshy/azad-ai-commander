@@ -265,7 +265,15 @@ app.post("/api/agent/command", (req,res) => {
   if (!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
   if (!agentRateLimit(req)) return res.status(429).json({ok:false,error:"Agent rate limit reached. Wait one minute."});
   const command = String(req.body?.command || "");
-  if (command === "connection_audit") return res.json({ok:true,tool:"connection_audit",result:connectionAudit()});
+  if (command === "connection_audit" || command === "setup_check" || command === "verify_connections") {
+    const audit = connectionAudit();
+    const setup = integrations.map(item => {
+      const missing = item.required.filter(key => !process.env[key]);
+      const connected = item.id === "secure_vault" ? vaultStatus().ready : item.id === "youtube" || item.id === "youtube_analytics" || item.id === "search_console" ? Boolean(googleAccount && hasGoogleSession(req)) : false;
+      return { id:item.id, name:item.name, configured:missing.length===0, connected, missing, setupUrl:item.id==="youtube"||item.id==="youtube_analytics"||item.id==="search_console" ? "https://console.cloud.google.com/apis/credentials" : item.id==="gemini" ? "https://aistudio.google.com/app/apikey" : item.id==="groq" ? "https://console.groq.com/keys" : item.id==="meta" ? "https://developers.facebook.com/apps/" : item.id==="secure_vault" ? "https://dashboard.render.com/d/dpg-dcrte5mi0phs73chf9ag-a" : null };
+    });
+    return res.json({ok:true,tool:command,result:{...audit,setup,verifiedAt:new Date().toISOString(),summary:{total:setup.length,configured:setup.filter(x=>x.configured).length,connected:setup.filter(x=>x.connected).length,blocked:setup.filter(x=>!x.configured).length},agentCanProceed:setup.every(x=>x.configured)}});
+  }
   if (command === "google_connect") {
     if (!googleConfigReady()) return res.status(409).json({ok:false,error:"Google OAuth credentials are missing. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Render Environment first.",required:["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"]});
     return res.json({ok:true,tool:"google_oauth_handoff",url:"/auth/google",message:"Google authorization is ready. Continue with the secure Google consent screen."});
