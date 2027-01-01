@@ -296,18 +296,42 @@ app.post("/api/agent/chat", async (req,res) => {
   if (!message) return res.status(400).json({ok:false,error:"Enter a command for the Agent."});
   const audit = connectionAudit();
   const system = "You are AZAD AI COMMANDER, a practical operations agent. Reply in Hindi. You can inspect only the supplied connection status and explain the next safe steps. Never claim to have changed credentials, connected accounts, deployed code, or run tools unless the supplied result proves it. Never request secrets in chat. Google OAuth requires the user to authorize the Google consent screen. Current audited status: " + JSON.stringify(audit);
+  async function askGemini() {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY), {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.2,maxOutputTokens:700}}),
+      signal:AbortSignal.timeout(20000)
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(data.error?.message || "Gemini request failed ("+response.status+")");
+    const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\\n");
+    if(!answer) throw new Error("Gemini returned an empty response.");
+    return answer;
+  }
+  async function askGroq() {
+    const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+      method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},
+      body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"system",content:system},{role:"user",content:message}],temperature:0.2,max_tokens:700}),
+      signal:AbortSignal.timeout(20000)
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(data.error?.message || "Groq request failed ("+response.status+")");
+    const answer=data.choices?.[0]?.message?.content;
+    if(!answer) throw new Error("Groq returned an empty response.");
+    return answer;
+  }
   try {
     let answer, provider;
     if (process.env.GEMINI_API_KEY) {
-      provider = "Gemini";
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.2,maxOutputTokens:700}})});
-      const d = await r.json(); if(!r.ok) throw new Error(d.error?.message || "Gemini request failed"); answer = d.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n") || "Agent को उत्तर नहीं मिला।";
+      try { answer=await askGemini(); provider="Gemini"; }
+      catch (primaryError) {
+        if (!process.env.GROQ_API_KEY) throw primaryError;
+        answer=await askGroq(); provider="Groq (Gemini fallback)";
+      }
     } else if (process.env.GROQ_API_KEY) {
-      provider = "Groq";
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"system",content:system},{role:"user",content:message}],temperature:0.2,max_tokens:700})});
-      const d=await r.json(); if(!r.ok) throw new Error(d.error?.message || "Groq request failed"); answer=d.choices?.[0]?.message?.content || "Agent को उत्तर नहीं मिला।";
+      answer=await askGroq(); provider="Groq";
     } else {
-      return res.json({ok:true,provider:"Local operations agent",answer:"मैंने लाइव कनेक्शन स्थिति जाँच ली है। Google OAuth के लिए Client ID और Secret अभी अनुपस्थित हैं; PostgreSQL उपलब्ध है लेकिन DATABASE_URL अभी सेट नहीं है। पहले Connection Audit चलाएँ। API keys इस चैट में न भेजें।",audit});
+      return res.json({ok:true,provider:"Local operations agent",answer:"मैंने लाइव कनेक्शन स्थिति जाँच ली है। Google OAuth credentials अभी अनुपस्थित हैं; PostgreSQL उपलब्ध है लेकिन DATABASE_URL सेट नहीं है। पहले Connection Audit चलाएँ। API keys इस चैट में न भेजें।",audit});
     }
     res.json({ok:true,provider,answer,audit});
   } catch(error) { res.status(502).json({ok:false,error:"AI Agent provider error: "+error.message}); }
