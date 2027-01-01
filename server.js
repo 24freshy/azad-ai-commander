@@ -355,7 +355,7 @@ app.post("/api/agent/chat", async (req,res) => {
 app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), timestamp: new Date().toISOString() }));
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
-  res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, summary: { total: statuses.length, configured: statuses.filter(x => x.status === "credentials_present").length, pending: statuses.filter(x => x.status !== "credentials_present").length } });
+  res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, vault: vaultStatus(), summary: { total: statuses.length, configured: statuses.filter(x => x.status === "credentials_present").length, pending: statuses.filter(x => x.status !== "credentials_present").length } });
 });
 app.get("/api/modules", (_req, res) => res.json({ modules }));
 app.get("/api/integrations", (_req, res) => res.json({ integrations: integrations.map(integrationStatus) }));
