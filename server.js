@@ -262,7 +262,7 @@ function connectionAudit() {
     ai: {
       gemini: { configured: Boolean(secretValue("GEMINI_API_KEY")), role: "primary" },
       groq: { configured: Boolean(secretValue("GROQ_API_KEY")), role: secretValue("GEMINI_API_KEY") ? "automatic_fallback" : "primary" },
-      strategy: secretValue("GEMINI_API_KEY") && secretValue("GROQ_API_KEY") ? "gemini_primary_groq_fallback" : process.env.GEMINI_API_KEY ? "gemini_only" : secretValue("GROQ_API_KEY") ? "groq_only" : "local_operations_only"
+      strategy: secretValue("GEMINI_API_KEY") && secretValue("GROQ_API_KEY") ? "gemini_primary_groq_fallback" : secretValue("GEMINI_API_KEY") ? "gemini_only" : secretValue("GROQ_API_KEY") ? "groq_only" : "local_operations_only"
     },
     integrations: items.map(x => ({ id:x.id, name:x.name, provider:x.provider, ready:x.status === "credentials_present", missing:x.missing })),
     nextActions: [
@@ -312,13 +312,13 @@ app.post("/api/setup/test-ai", async (req,res) => {
 \napp.get("/api/agent/status", (_req,res) => res.json({
   ok:true,
   agent:"AZAD AI COMMANDER",
-  mode:(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY) ? "ai_enabled" : "local_ops",
+  mode:(secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY")) ? "ai_enabled" : "local_ops",
   capabilities:["connection_audit","google_oauth_handoff","integration_status","gemini_groq_failover"],
   providers:{
-    gemini:{configured:Boolean(process.env.GEMINI_API_KEY),role:"primary"},
-    groq:{configured:Boolean(process.env.GROQ_API_KEY),role:process.env.GEMINI_API_KEY?"automatic_fallback":"primary"}
+    gemini:{configured:Boolean(secretValue("GEMINI_API_KEY")),role:"primary"},
+    groq:{configured:Boolean(secretValue("GROQ_API_KEY")),role:secretValue("GEMINI_API_KEY")?"automatic_fallback":"primary"}
   },
-  modelProvider:process.env.GEMINI_API_KEY ? (process.env.GROQ_API_KEY?"Gemini primary · Groq fallback":"Gemini") : process.env.GROQ_API_KEY ? "Groq" : "Local operations agent"
+  modelProvider:secretValue("GEMINI_API_KEY") ? (secretValue("GROQ_API_KEY")?"Gemini primary · Groq fallback":"Gemini") : secretValue("GROQ_API_KEY") ? "Groq" : "Local operations agent"
 }));
 app.post("/api/agent/command", (req,res) => {
   if (!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
