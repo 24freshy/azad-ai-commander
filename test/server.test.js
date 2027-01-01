@@ -129,7 +129,7 @@ test("Agent connection verification requires same-origin requests and reports bl
   assert.equal(denied.status, 403);
   const response = await fetch(base + "/api/agent/command", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Origin": base },
+    headers: { "Content-Type": "application/json", "Origin": "https://127.0.0.1:" + server.address().port },
     body: JSON.stringify({ command: "verify_connections" })
   });
   assert.equal(response.status, 200);
