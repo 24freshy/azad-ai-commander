@@ -63,7 +63,17 @@ async function googleFetch(url, token) {
   return body;
 }
 function googleAccountStatus() {
-  return { configured: googleConfigReady(), connected: Boolean(googleAccount), account: googleAccount ? { email: googleAccount.email, channelTitle: googleAccount.channelTitle, channelId: googleAccount.channelId, connectedAt: googleAccount.connectedAt } : null, storage: "memory_only_until_persistent_token_vault_is_configured" };
+  return { configured: googleConfigReady(), connected: Boolean(googleAccount), connectedAt: googleAccount?.connectedAt || null, storage: "memory_only_until_persistent_token_vault_is_configured" };
+}
+function isSameOriginRequest(req) {
+  const origin = req.get("origin");
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === "https:" && parsed.host === req.get("host");
+  } catch {
+    return false;
+  }
 }
 app.get("/auth/google", (req, res) => {
   if (!googleConfigReady()) return res.status(503).send("Google OAuth is not configured. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI in Render Environment.");
@@ -87,7 +97,7 @@ app.get("/auth/google/callback", async (req, res) => {
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ code: String(req.query.code), client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: process.env.GOOGLE_REDIRECT_URI, grant_type: "authorization_code" }) });
     const tokenData = await tokenResponse.json();
     if (!tokenResponse.ok || !tokenData.access_token) throw new Error(tokenData.error_description || "Google token exchange failed.");
-    const [profile, channels] = await Promise.all([
+    const grantedScopes = String(tokenData.scope || "").split(/\\s+/).filter(Boolean);\n    if (!GOOGLE_SCOPES.every((scope) => grantedScopes.includes(scope))) throw new Error("Google did not grant every requested read-only scope.");\n    const [profile, channels] = await Promise.all([
       googleFetch("https://openidconnect.googleapis.com/v1/userinfo", tokenData.access_token),
       googleFetch("https://youtube.googleapis.com/youtube/v3/channels?part=snippet&mine=true", tokenData.access_token)
     ]);
@@ -102,7 +112,8 @@ app.get("/auth/google/callback", async (req, res) => {
   }
 });
 app.get("/api/account/google", (_req, res) => res.json(googleAccountStatus()));
-app.post("/api/account/google/disconnect", (_req, res) => {
+app.post("/api/account/google/disconnect", (req, res) => {
+  if (!isSameOriginRequest(req)) return res.status(403).json({ ok: false, error: "Same-origin request required." });
   googleTokens = null;
   googleAccount = null;
   res.json({ ok: true, ...googleAccountStatus() });
