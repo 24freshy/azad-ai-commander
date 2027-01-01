@@ -69,6 +69,9 @@ async function initializeVault() {
       googleAccount = saved.googleAccount;
       googleSessionId = saved.googleSessionId;
     }
+    // Restore encrypted integration credentials and AI test state after every deploy/restart.
+    // Secrets remain encrypted at rest and are never returned by status endpoints.
+    Object.assign(runtimeSecrets, await tokenVault.loadSecrets());
     vaultOperational = true;
     vaultError = null;
     console.log("Encrypted PostgreSQL token vault initialized.");
