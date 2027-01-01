@@ -41,3 +41,24 @@ test("configuration requirements lists variable names, never values", async (t) 
   assert.ok(body.integrations.some((item) => item.required.includes("GEMINI_API_KEY")));
   assert.equal(JSON.stringify(body).includes("sk-"), false);
 });
+
+test("Google account status never exposes personal account metadata", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/account/google`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(typeof body.configured, "boolean");
+  assert.equal(body.connected, false);
+  assert.equal(body.account, undefined);
+  assert.equal(body.storage, "memory_only_until_persistent_token_vault_is_configured");
+});
+
+test("Google disconnect rejects requests without a same-origin Origin header", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/account/google/disconnect`, { method: "POST" });
+  assert.equal(response.status, 403);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+});
