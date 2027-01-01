@@ -25,10 +25,11 @@ const integrations = [
   { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
 ];
 const modules = [
-  { id: "youtube", name: "YouTube Studio", status: "ready_for_connection", description: "Channel workflow and video production controls" },
-  { id: "seo", name: "SEO Command", status: "ready_for_connection", description: "Search visibility and content operations" },
-  { id: "social", name: "Social Command", status: "ready_for_connection", description: "Cross-platform publishing workflow" },
-  { id: "analytics", name: "Analytics", status: "ready_for_connection", description: "Unified performance reporting" }
+  { id: "youtube", name: "YouTube Studio", status: "partial_read_only", description: "Google OAuth handoff and read-only channel analytics are implemented; upload and publishing automation are not implemented." },
+  { id: "video", name: "Video Production", status: "missing_worker_connection", description: "Renderer worker URL, authentication and job API are not connected; no render queue is available." },
+  { id: "seo", name: "SEO Command", status: "partial_search_console_read_only", description: "Search Console properties and query reports are implemented; on-page editing and indexing automation are not implemented." },
+  { id: "social", name: "Social Command", status: "missing_meta_integration", description: "Meta OAuth, account connection, composer and publishing automation are not implemented." },
+  { id: "analytics", name: "Analytics", status: "partial_read_only", description: "YouTube Analytics and Search Console read-only reports require Google account authorization." }
 ];
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(secretValue(key)));
