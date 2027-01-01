@@ -1,6 +1,5 @@
 const express = require("express");
 const path = require("path");
-const crypto = require("crypto");
 const app = express();
 const PORT = process.env.PORT || 8080;
 app.disable("x-powered-by");
@@ -41,4 +40,8 @@ app.get("/api/modules", (_req, res) => res.json({ modules }));
 app.get("/api/integrations", (_req, res) => res.json({ integrations: integrations.map(integrationStatus) }));
 app.get("/api/config/requirements", (_req, res) => res.json({ note: "Set secrets in Render Environment. Secret values are never returned by this API.", integrations: integrations.map(({id,name,provider,required,docs}) => ({id,name,provider,required,docs})) }));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
-app.listen(PORT, "0.0.0.0", () => console.log(`AZAD AI COMMANDER listening on ${PORT}`));
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => console.log(`AZAD AI COMMANDER listening on ${PORT}`));
+}
+
+module.exports = app;
