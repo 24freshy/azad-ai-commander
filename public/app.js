@@ -42,7 +42,7 @@ async function loadGoogleAccount(){
     const response=await fetch('/api/account/google',{cache:'no-store'});
     const data=await response.json();
     if(!data.configured){status.textContent='Google OAuth credentials are not configured in the server environment.';if(connect)connect.setAttribute('aria-disabled','true');if(connect)connect.classList.add('disabled');return;}
-    if(data.connected){status.textContent='Connected: '+(data.account.email||'Google account')+(data.account.channelTitle?' · YouTube: '+data.account.channelTitle:' · No YouTube channel found');if(connect)connect.hidden=true;if(disconnect)disconnect.hidden=false;}
+    if(data.connected){status.textContent='Google account is connected. Account details are kept private.';if(connect)connect.hidden=true;if(disconnect)disconnect.hidden=false;}
     else{status.textContent='Not connected. Authorize Google to link your account.';if(connect)connect.hidden=false;}
   }catch{status.textContent='Unable to check Google account connection.';}
   if(disconnect)disconnect.addEventListener('click',async()=>{disconnect.disabled=true;try{await fetch('/api/account/google/disconnect',{method:'POST'});await loadGoogleAccount();}finally{disconnect.disabled=false;}},{once:true});
