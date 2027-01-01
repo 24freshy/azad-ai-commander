@@ -32,7 +32,7 @@ const modules = [
 ];
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(process.env[key]));
-  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", missing: item.required.filter((key) => !process.env[key]), docs: item.docs };
+  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", required: [...item.required], missing: item.required.filter((key) => !process.env[key]), docs: item.docs };
 }
 
 const GOOGLE_SCOPES = [
