@@ -31,8 +31,8 @@ const modules = [
   { id: "analytics", name: "Analytics", status: "ready_for_connection", description: "Unified performance reporting" }
 ];
 function integrationStatus(item) {
-  const configured = item.required.every((key) => Boolean(process.env[key]));
-  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", required: [...item.required], missing: item.required.filter((key) => !process.env[key]), docs: item.docs };
+  const configured = item.required.every((key) => Boolean(secretValue(key)));
+  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
 }
 
 const GOOGLE_SCOPES = [
@@ -331,7 +331,7 @@ app.post("/api/agent/command", (req,res) => {
   if (command === "connection_audit" || command === "setup_check" || command === "verify_connections") {
     const audit = connectionAudit();
     const setup = integrations.map(item => {
-      const missing = item.required.filter(key => !process.env[key]);
+      const missing = item.required.filter(key => !secretValue(key));
       const isGoogle = ["youtube","youtube_analytics","search_console"].includes(item.id);
       const vault = item.id === "secure_vault";
       const credentialsPresent = missing.length === 0;
@@ -357,7 +357,22 @@ app.post("/api/agent/chat", async (req,res) => {
   const message = String(req.body?.message || "").trim().slice(0,2000);
   if (!message) return res.status(400).json({ok:false,error:"Enter a command for the Agent."});
   const audit = connectionAudit();
-  const system = "You are AZAD AI COMMANDER, a practical operations agent. Reply in Hindi. You can inspect only the supplied connection status and explain the next safe steps. Never claim to have changed credentials, connected accounts, deployed code, or run tools unless the supplied result proves it. Never request secrets in chat. Google OAuth requires the user to authorize the Google consent screen. Current audited status: " + JSON.stringify(audit);
+  const intent = message.toLowerCase();
+  if (/(setup|verify|audit|connection|कनेक्शन|जाँच|जांच)/i.test(message)) {
+    const steps = integrations.map(item => { const missing=item.required.filter(key=>!secretValue(key)); const googleItem=["youtube","youtube_analytics","search_console"].includes(item.id); const vault=item.id==="secure_vault"; const operational=vault?vaultStatus().ready:googleItem?Boolean(googleAccount&&hasGoogleSession(req)):item.id==="gemini"||item.id==="groq"?missing.length===0:false; return {name:item.name,status:vault?(operational?"Operational":"Blocked"):googleItem?(operational?"Connected":missing.length?"Credentials missing":"Authorization required"):missing.length?"Credentials missing":"Credentials present",missing}; });
+    const ready=steps.filter(x=>["Operational","Connected"].includes(x.status)).length;
+    return res.json({ok:true,provider:"Commander operations",answer:"Setup और connections की live जाँच पूरी।\n"+steps.map(x=>x.name+": "+x.status+(x.missing.length?" · Missing: "+x.missing.join(", "):"")).join("\n")+"\nVerified operational items: "+ready+" / "+steps.length+".",audit,setup:steps});
+  }
+  if (/(connect|authorize|जोड़|कनेक्ट).*(google|youtube)|(google|youtube).*(connect|authorize|जोड़|कनेक्ट)/i.test(message)) {
+    if(!googleConfigReady()||!vaultOperational)return res.status(409).json({ok:false,error:"Google OAuth credentials और encrypted vault पहले तैयार होने चाहिए।"});
+    if(googleAccount&&hasGoogleSession(req))return res.json({ok:true,provider:"Commander operations",answer:"Google पहले से connected है।",audit});
+    return res.json({ok:true,provider:"Commander operations",answer:"Google authorization खोल रहा हूँ। Google account चुनकर Allow दबाएँ।",url:"/auth/google",audit});
+  }
+  if (/(youtube|यूट्यूब).*(analytics|report|views|दृश्य|रिपोर्ट)|(analytics|report|views|रिपोर्ट).*(youtube|यूट्यूब)/i.test(message)) {
+    if(!hasGoogleSession(req))return res.status(401).json({ok:false,error:"पहले Setup में Google Account & YouTube को Connect करें।"});
+    try { const token=await getGoogleAccessToken(); const endDate=new Date().toISOString().slice(0,10); const startDate=new Date(Date.now()-27*86400000).toISOString().slice(0,10); const url=new URL("https://youtubeanalytics.googleapis.com/v2/reports");url.search=new URLSearchParams({ids:"channel==MINE",startDate,endDate,metrics:"views,estimatedMinutesWatched,subscribersGained,subscribersLost"}).toString();const data=await googleFetch(url.toString(),token);const rows=data.rows||[];const totals=rows.reduce((a,row)=>{a.views+=Number(row[1]||0);a.minutes+=Number(row[2]||0);a.gained+=Number(row[3]||0);a.lost+=Number(row[4]||0);return a;},{views:0,minutes:0,gained:0,lost:0});return res.json({ok:true,provider:"YouTube Analytics API",answer:"पिछले 28 दिनों का YouTube Analytics report\nViews: "+totals.views+"\nWatch time: "+totals.minutes+" minutes\nSubscribers gained: "+totals.gained+"\nSubscribers lost: "+totals.lost,audit,report:{startDate,endDate,totals}}); } catch(error){return res.status(502).json({ok:false,error:"YouTube Analytics: "+error.message});}
+  }
+  const system = "You are AZAD AI COMMANDER, the user operations command desk. Reply in Hindi. Your executable tools are setup audits, connection verification, Google OAuth handoff, and read-only YouTube Analytics reports when Google is authorized. For other operations, clearly state whether a connected tool exists; never pretend to publish, edit, deploy, connect accounts, or run actions without a successful tool result. Never request secrets in chat. Google OAuth requires user approval. Current audited status: " + JSON.stringify(audit);
   async function askGemini() {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
       method:"POST", headers:{"Content-Type":"application/json"},
