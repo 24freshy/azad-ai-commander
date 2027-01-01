@@ -1,6 +1,7 @@
 const express = require("express");
 const path = require("path");
 const crypto = require("crypto");
+const { TokenVault } = require("./lib/token-vault");
 const app = express();
 const PORT = process.env.PORT || 8080;
 app.disable("x-powered-by");
@@ -44,6 +45,38 @@ const GOOGLE_SCOPES = [
 let googleAccount = null;
 let googleTokens = null;
 let googleSessionId = null;
+let tokenVault = null;
+let vaultOperational = false;
+let vaultError = null;
+function vaultConfigured() {
+  return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
+}
+async function persistGoogleState() {
+  if (!vaultConfigured()) return;
+  if (!tokenVault || !vaultOperational) throw new Error("Encrypted token vault is configured but not connected; refusing memory-only OAuth storage.");
+  await tokenVault.save({ googleTokens, googleAccount, googleSessionId, savedAt: new Date().toISOString() });
+}
+async function initializeVault() {
+  if (!vaultConfigured()) return;
+  try {
+    tokenVault = new TokenVault();
+    const saved = await tokenVault.initialize();
+    if (saved?.googleTokens && saved?.googleAccount && saved?.googleSessionId) {
+      googleTokens = saved.googleTokens;
+      googleAccount = saved.googleAccount;
+      googleSessionId = saved.googleSessionId;
+    }
+    vaultOperational = true;
+    vaultError = null;
+    console.log("Encrypted PostgreSQL token vault initialized.");
+  } catch (error) {
+    vaultOperational = false;
+    vaultError = error.message;
+    console.error("Encrypted token vault initialization failed:", error.message);
+    if (tokenVault) await tokenVault.close().catch(() => {});
+    tokenVault = null;
+  }
+}
 function cookieValue(req, name) {
   const entry = String(req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith(name + "="));
   return entry ? decodeURIComponent(entry.slice(name.length + 1)) : "";
@@ -68,6 +101,7 @@ async function getGoogleAccessToken() {
   if (!response.ok || !data.access_token) throw new Error(data.error_description || "Google access-token refresh failed.");
   googleTokens.accessToken = data.access_token;
   googleTokens.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
+  await persistGoogleState();
   return googleTokens.accessToken;
 }
 function googleConfigReady() {
@@ -93,8 +127,8 @@ async function googleFetch(url, token) {
 function vaultStatus() {
   const databaseConfigured = Boolean(process.env.DATABASE_URL);
   const encryptionKeyConfigured = Boolean(process.env.TOKEN_ENCRYPTION_KEY);
-  const ready = databaseConfigured && encryptionKeyConfigured;
-  return { ready, databaseConfigured, encryptionKeyConfigured, storage: ready ? "vault_configuration_present_database_connection_and_encryption_not_yet_verified" : "memory_only_until_persistent_token_vault_is_configured" };
+  const configured = databaseConfigured && encryptionKeyConfigured;
+  return { ready: configured && vaultOperational, configured, databaseConfigured, encryptionKeyConfigured, storage: vaultOperational ? "encrypted_postgresql" : "memory_only_until_persistent_token_vault_is_operational", error: configured && vaultError ? "Vault initialization failed; OAuth persistence is disabled." : null };
 }
 function googleAccountStatus() {
   const vault = vaultStatus();
@@ -142,6 +176,7 @@ app.get("/auth/google/callback", async (req, res) => {
     googleTokens = { accessToken: tokenData.access_token, refreshToken: tokenData.refresh_token || null, expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000, scope: tokenData.scope || "" };
     googleAccount = { email: profile.email || null, channelTitle: channel?.snippet?.title || null, channelId: channel?.id || null, connectedAt: new Date().toISOString() };
     googleSessionId = crypto.randomBytes(32).toString("hex");
+    await persistGoogleState();
     res.append("Set-Cookie", "azad_commander_session=" + googleSessionId + "." + sessionSignature(googleSessionId) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=86400");
     res.redirect("/?google=connected");
   } catch (error) {
@@ -154,9 +189,14 @@ app.get("/api/account/google", (req, res) => {
   if (!hasGoogleSession(req)) return res.json({ configured: googleConfigReady(), authenticated: false, connected: false, storage: "memory_only_until_persistent_token_vault_is_configured" });
   res.json({ ...googleAccountStatus(), authenticated: true });
 });
-app.post("/api/account/google/disconnect", (req, res) => {
+app.post("/api/account/google/disconnect", async (req, res) => {
   if (!isSameOriginRequest(req)) return res.status(403).json({ ok: false, error: "Same-origin request required." });
   if (!hasGoogleSession(req)) return res.status(401).json({ ok: false, error: "Authenticated Commander session required." });
+  try {
+    if (vaultOperational) await tokenVault.clear();
+  } catch (error) {
+    return res.status(503).json({ ok: false, error: "Could not clear the encrypted Google token vault. The account remains connected." });
+  }
   googleTokens = null;
   googleAccount = null;
   googleSessionId = null;
@@ -206,7 +246,9 @@ app.get("/api/integrations", (_req, res) => res.json({ integrations: integration
 app.get("/api/config/requirements", (_req, res) => res.json({ note: "Set secrets in Render Environment. Secret values are never returned by this API.", integrations: integrations.map(({id,name,provider,required,docs}) => ({id,name,provider,required,docs})) }));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 if (require.main === module) {
-  app.listen(PORT, "0.0.0.0", () => console.log(`AZAD AI COMMANDER listening on ${PORT}`));
+  initializeVault().finally(() => {
+    app.listen(PORT, "0.0.0.0", () => console.log(`AZAD AI COMMANDER listening on ${PORT}`));
+  });
 }
 
 module.exports = app;
