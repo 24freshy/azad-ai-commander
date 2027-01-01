@@ -101,3 +101,41 @@ test("token vault readiness is explicit and never exposes secret values", async 
   assert.deepEqual(vault.missing.sort(), ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"]);
   assert.equal(JSON.stringify(health).includes("postgres://"), false);
 });
+
+
+test("Agent status reports provider readiness without exposing credentials", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/agent/status`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.providers.gemini.configured, false);
+  assert.equal(body.providers.groq.configured, false);
+  assert.equal(body.providers.groq.role, "primary");
+  assert.ok(body.capabilities.includes("gemini_groq_failover"));
+  assert.equal(JSON.stringify(body).includes("API_KEY"), false);
+});
+
+test("Agent connection verification requires same-origin requests and reports blocked setup accurately", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const denied = await fetch(base + "/api/agent/command", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command: "verify_connections" })
+  });
+  assert.equal(denied.status, 403);
+  const response = await fetch(base + "/api/agent/command", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Origin": base },
+    body: JSON.stringify({ command: "verify_connections" })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.result.allConnectionsVerified, false);
+  assert.ok(body.result.setup.some((item) => item.id === "secure_vault" && item.operational === false));
+  assert.equal(JSON.stringify(body).includes("TOKEN_ENCRYPTION_KEY="), false);
+});
