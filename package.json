@@ -1,0 +1,17 @@
+{
+  "name": "azad-ai-commander",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Unified control center for YouTube, SEO, social media and analytics workflows.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
