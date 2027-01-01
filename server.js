@@ -151,7 +151,7 @@ app.get("/auth/google", (req, res) => {
   const signature = signState(state);
   res.setHeader("Set-Cookie", "azad_google_oauth=" + state + "." + signature + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google/callback; Max-Age=600");
   const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  auth.search = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: "code", scope: GOOGLE_SCOPES.join(" "), access_type: "offline", prompt: "consent", include_granted_scopes: "true", state }).toString();
+  auth.search = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: "code", scope: GOOGLE_SCOPES.join(" "), access_type: "offline", include_granted_scopes: "true", state }).toString();
   res.redirect(auth.toString());
 });
 app.get("/auth/google/callback", async (req, res) => {
