@@ -236,6 +236,66 @@ app.post("/api/analytics/search-console/query", requireGoogleSession, async (req
   } catch (error) { res.status(502).json({ ok: false, error: error.message }); }
 });
 
+
+const agentRequests = new Map();
+function agentRateLimit(req) {
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  const recent = (agentRequests.get(key) || []).filter(t => now - t < 60000);
+  if (recent.length >= 20) return false;
+  recent.push(now); agentRequests.set(key, recent); return true;
+}
+function connectionAudit() {
+  const items = integrations.map(integrationStatus);
+  const google = googleAccountStatus();
+  const vault = vaultStatus();
+  return {
+    checkedAt: new Date().toISOString(),
+    google: { configured: google.configured, connected: google.connected, missing: ["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GOOGLE_REDIRECT_URI"].filter(k => !process.env[k]) },
+    database: { configured: Boolean(process.env.DATABASE_URL), available: vault.ready, storage: vault.storage, error: vault.error },
+    integrations: items.map(x => ({ id:x.id, name:x.name, provider:x.provider, ready:x.status === "credentials_present", missing:x.missing })),
+    nextActions: [
+      ...(!google.configured ? ["Render Environment में GOOGLE_CLIENT_ID और GOOGLE_CLIENT_SECRET जोड़ें।"] : !google.connected ? ["Dashboard के Google Account सेक्शन से Connect Google दबाकर अनुमति दें।"] : []),
+      ...(!process.env.DATABASE_URL ? ["Render PostgreSQL का Internal Database URL, DATABASE_URL में जोड़ें।"] : !vault.ready ? ["PostgreSQL कनेक्शन और encrypted vault की जाँच करें।"] : []),
+    ]
+  };
+}
+app.get("/api/agent/status", (_req,res) => res.json({ ok:true, agent:"AZAD AI COMMANDER", mode:(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY) ? "ai_enabled" : "local_ops", capabilities:["connection_audit","google_oauth_handoff","integration_status"], modelProvider:process.env.GEMINI_API_KEY ? "Gemini" : process.env.GROQ_API_KEY ? "Groq" : "Local operations agent" }));
+app.post("/api/agent/command", (req,res) => {
+  if (!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if (!agentRateLimit(req)) return res.status(429).json({ok:false,error:"Agent rate limit reached. Wait one minute."});
+  const command = String(req.body?.command || "");
+  if (command === "connection_audit") return res.json({ok:true,tool:"connection_audit",result:connectionAudit()});
+  if (command === "google_connect") {
+    if (!googleConfigReady()) return res.status(409).json({ok:false,error:"Google OAuth credentials are missing. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Render Environment first.",required:["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"]});
+    return res.json({ok:true,tool:"google_oauth_handoff",url:"/auth/google",message:"Google authorization is ready. Continue with the secure Google consent screen."});
+  }
+  return res.status(400).json({ok:false,error:"Unsupported agent command. Available commands: connection_audit, google_connect."});
+});
+app.post("/api/agent/chat", async (req,res) => {
+  if (!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if (!agentRateLimit(req)) return res.status(429).json({ok:false,error:"Agent rate limit reached. Wait one minute."});
+  const message = String(req.body?.message || "").trim().slice(0,2000);
+  if (!message) return res.status(400).json({ok:false,error:"Enter a command for the Agent."});
+  const audit = connectionAudit();
+  const system = "You are AZAD AI COMMANDER, a practical operations agent. Reply in Hindi. You can inspect only the supplied connection status and explain the next safe steps. Never claim to have changed credentials, connected accounts, deployed code, or run tools unless the supplied result proves it. Never request secrets in chat. Google OAuth requires the user to authorize the Google consent screen. Current audited status: " + JSON.stringify(audit);
+  try {
+    let answer, provider;
+    if (process.env.GEMINI_API_KEY) {
+      provider = "Gemini";
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(process.env.GEMINI_API_KEY), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.2,maxOutputTokens:700}})});
+      const d = await r.json(); if(!r.ok) throw new Error(d.error?.message || "Gemini request failed"); answer = d.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n") || "Agent को उत्तर नहीं मिला।";
+    } else if (process.env.GROQ_API_KEY) {
+      provider = "Groq";
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"system",content:system},{role:"user",content:message}],temperature:0.2,max_tokens:700})});
+      const d=await r.json(); if(!r.ok) throw new Error(d.error?.message || "Groq request failed"); answer=d.choices?.[0]?.message?.content || "Agent को उत्तर नहीं मिला।";
+    } else {
+      return res.json({ok:true,provider:"Local operations agent",answer:"मैंने लाइव कनेक्शन स्थिति जाँच ली है। Google OAuth के लिए Client ID और Secret अभी अनुपस्थित हैं; PostgreSQL उपलब्ध है लेकिन DATABASE_URL अभी सेट नहीं है। पहले Connection Audit चलाएँ। API keys इस चैट में न भेजें।",audit});
+    }
+    res.json({ok:true,provider,answer,audit});
+  } catch(error) { res.status(502).json({ok:false,error:"AI Agent provider error: "+error.message}); }
+});
+
 app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), timestamp: new Date().toISOString() }));
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
