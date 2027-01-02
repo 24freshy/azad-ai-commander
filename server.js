@@ -4,9 +4,8 @@ const crypto = require("crypto");
 const dns = require("node:dns").promises;
 const net = require("node:net");
 const { TokenVault } = require("./lib/token-vault");
-const { AgentRuntime, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
+const { AgentRuntime, AGENT_DEFINITIONS, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
 const { resolveCommanderTask, resolveCommanderWorkflow } = require("./lib/command-router");
-const { runTinyFishAgent } = require("./lib/tinyfish-agent");
 const { PLANNER_SYSTEM_PROMPT, validatePlannerOutput } = require("./lib/ai-planner");
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -35,8 +34,9 @@ const integrations = [
   { id: "open_generative_ai", name: "Open Generative AI Media Service", provider: "Open Generative AI", required: ["OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY"], docs: "https://github.com/Anil-matcha/Open-Generative-AI" },
   { id: "sellbird", name: "Sellbird MCP Bridge", provider: "Sellbird", required: ["SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"], docs: "https://github.com/ethanplusai/sellbird" },
   { id: "moneyprinterturbo", name: "MoneyPrinterTurbo Video Engine", provider: "MoneyPrinterTurbo", required: ["MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY"], docs: "https://github.com/harry0703/MoneyPrinterTurbo" },
-  { id: "tinyfish_agent", name: "TinyFish Web Agent", provider: "TinyFish", required: ["TINYFISH_API_KEY"], docs: "https://docs.tinyfish.ai/tinyagent/tutorial" },
-  { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
+  { id: "azad_web_agent_worker", name: "AZAD AI Web Agent Worker", provider: "Self-hosted Playwright", required: ["AZAD_WEB_AGENT_WORKER_URL", "AZAD_WEB_AGENT_WORKER_TOKEN"], docs: "https://playwright.dev/docs/docker" },
+  { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" },
+  { id: "oracle_object_storage", name: "Oracle Cloud Object Storage (Encrypted Backups)", provider: "Oracle Cloud Infrastructure", required: ["OCI_OBJECT_STORAGE_NAMESPACE", "OCI_OBJECT_STORAGE_BUCKET", "OCI_OBJECT_STORAGE_REGION", "OCI_OBJECT_STORAGE_ACCESS_KEY", "OCI_OBJECT_STORAGE_SECRET_KEY"], docs: "https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/s3compatibleapi.htm" }
 ];
 const modules = [
   { id: "youtube", name: "YouTube Studio", status: "partial_read_only", description: "Google OAuth handoff and read-only channel analytics are implemented; upload and publishing automation are not implemented." },
@@ -48,7 +48,7 @@ const modules = [
   { id: "youtube_skill_runner", name: "YouTube Agent Skill Runner", status: "not_installed", description: "The pinned isolated runner container is implemented and CI-tested; its worker host and encrypted Commander credentials are not yet configured." },
   { id: "open_generative_ai", name: "Open Generative AI", status: "missing_worker_connection", description: "The separate media studio has no authenticated service bridge connected." },
   { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." },
-  { id: "tinyfish_web_agent", name: "TinyFish Web Agent", status: "not_configured", description: "The guarded TinyFish adapter is implemented; API-key verification and an approved live run are still required." }
+  { id: "azad_web_agent", name: "AZAD AI Web Agent", status: "planned", description: "Independent Playwright/Chromium worker is deployed; encrypted connection and live browser verification are required before read-only queue activation." }
 ];
 const YOUTUBE_SKILL_REVISION = "e0ac1e7476e71bed780a6e2ae19a929e40146c87";
 const YOUTUBE_SKILL_TOOLS = ["hookscore", "scriptcheck", "title", "sourcekit", "deadair", "chapters", "retention", "shorts", "swipe"];
@@ -59,10 +59,11 @@ function integrationStatus(item) {
   const verified = item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED)
     : Object.hasOwn(googleScopeByIntegration, item.id) ? Boolean(googleAccount && googleTokens && googleScopes.includes(googleScopeByIntegration[item.id]))
     : item.id === "youtube_skill_pack" ? Boolean(runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED)
-    : item.id === "tinyfish_agent" ? Boolean(runtimeSecrets.TINYFISH_AGENT_TESTED)
+    : item.id === "azad_web_agent_worker" ? Boolean(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && AGENT_DEFINITIONS.find(agent => agent.id === "azad_web_agent")?.status === "active")
     : item.id === "gemini" ? runtimeSecrets.AI_PROVIDER_TESTED === "gemini"
     : item.id === "groq" ? runtimeSecrets.AI_PROVIDER_TESTED === "groq"
-    : item.id === "secure_vault" ? Boolean(vaultOperational) : false;
+    : item.id === "secure_vault" ? Boolean(vaultOperational)
+    : item.id === "oracle_object_storage" ? Boolean(runtimeSecrets.OCI_OBJECT_STORAGE_TESTED) : false;
   return { id: item.id, name: item.name, provider: item.provider, status: verified ? "verified" : configured ? "credentials_present" : "needs_credentials", verified, required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
 }
 
@@ -83,7 +84,7 @@ let vaultError = null;
 let runtimeSecrets = {};
 let agentRuntime = null;
 let agentRuntimeError = null;
-const ALLOWED_SETUP_SECRETS = new Set(["TINYFISH_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"]);
+const ALLOWED_SETUP_SECRETS = new Set(["AZAD_WEB_AGENT_WORKER_URL", "AZAD_WEB_AGENT_WORKER_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN", "OCI_OBJECT_STORAGE_NAMESPACE", "OCI_OBJECT_STORAGE_BUCKET", "OCI_OBJECT_STORAGE_REGION", "OCI_OBJECT_STORAGE_ACCESS_KEY", "OCI_OBJECT_STORAGE_SECRET_KEY"]);
 function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
@@ -131,6 +132,23 @@ function hasGoogleSession(req) {
 function requireGoogleSession(req, res, next) {
   if (!hasGoogleSession(req)) return res.status(401).json({ ok: false, authenticated: false, error: "Connect Google to start an authenticated Commander session." });
   next();
+}
+async function requireApiKey(req,res,next) {
+  const header=String(req.get("authorization")||"");
+  const match=header.match(/^Bearer\s+(azad_live_[A-Za-z0-9_-]{43})$/);
+  if(!match) return res.status(401).json({ok:false,error:"A valid AZAD API key is required."});
+  if(!tokenVault||!vaultOperational) return res.status(503).json({ok:false,error:"Encrypted API key storage is unavailable."});
+  try {
+    const identity=await tokenVault.authenticateApiKey(match[1]);
+    if(!identity) return res.status(401).json({ok:false,error:"API key is invalid, expired or revoked."});
+    if(identity.quotaExceeded) return res.status(429).json({ok:false,error:"API key daily request quota exceeded."});
+    req.apiKey=identity;
+    if(!rateLimit("api-key-"+identity.key_id,req,120,60000)) return res.status(429).json({ok:false,error:"API key rate limit exceeded."});
+    next();
+  } catch(error) { return res.status(503).json({ok:false,error:"API key verification failed."}); }
+}
+function requireApiRole(role) {
+  return (req,res,next)=>{const levels={read:1,operator:2};if((levels[req.apiKey?.role]||0)<(levels[role]||99))return res.status(403).json({ok:false,error:"This API key does not have permission for this action."});next();};
 }
 async function getGoogleAccessToken() {
   if (!googleTokens) throw new Error("Google account is not connected.");
@@ -372,7 +390,17 @@ app.post("/api/setup/secret", async (req,res) => {
   if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
   const key=String(req.body?.key||""); const value=String(req.body?.value||"").trim();
   if(!ALLOWED_SETUP_SECRETS.has(key)) return res.status(400).json({ok:false,error:"This credential is not accepted by the setup vault."});
+  const isWebAgentSecret=key==="AZAD_WEB_AGENT_WORKER_URL" || key==="AZAD_WEB_AGENT_WORKER_TOKEN";
+  const isOracleSecret=key.startsWith("OCI_OBJECT_STORAGE_");
+  if((isWebAgentSecret || isOracleSecret) && !hasGoogleSession(req)) return res.status(401).json({ok:false,authenticated:false,error:"Connect Google to authorize secure integration configuration."});
   if(value.length<8 || value.length>4096) return res.status(400).json({ok:false,error:"Enter a valid credential value."});
+  if(key==="AZAD_WEB_AGENT_WORKER_TOKEN" && value.length<32) return res.status(400).json({ok:false,error:"Worker token must contain at least 32 characters."});
+  if(key==="AZAD_WEB_AGENT_WORKER_URL") {
+    try {
+      const parsed=new URL(value);
+      if(parsed.protocol!=="https:" || parsed.hostname!=="azad-ai-web-agent-worker.onrender.com" || parsed.username || parsed.password || parsed.port || parsed.pathname!=="/" || parsed.search || parsed.hash) throw new Error();
+    } catch { return res.status(400).json({ok:false,error:"Only the configured AZAD Render worker HTTPS endpoint is accepted."}); }
+  }
   try {
     await tokenVault.saveSecret(key,value);
     runtimeSecrets[key]=value;
@@ -381,34 +409,83 @@ app.post("/api/setup/secret", async (req,res) => {
       await tokenVault.saveSecret("AI_PROVIDER_TESTED","");
       runtimeSecrets.AI_PROVIDER_TESTED="";
     }
+    if(isOracleSecret) { await tokenVault.saveSecret("OCI_OBJECT_STORAGE_TESTED",""); runtimeSecrets.OCI_OBJECT_STORAGE_TESTED=""; }
     res.json({ok:true,saved:true,key,storage:"encrypted_postgresql",message:"Credential encrypted and saved. Secret value is never returned."});
   } catch(error){res.status(503).json({ok:false,error:"Secure credential storage failed: "+error.message});}
 });
-app.post("/api/setup/test-tinyfish", async (req,res) => {
+app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
   if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
-  if(!rateLimit("tinyfish-setup",req,3,60000)) return res.status(429).json({ok:false,error:"TinyFish verification rate limit reached."});
+  if(!hasGoogleSession(req)) return res.status(401).json({ok:false,error:"Authenticated Commander session required."});
+  if(!rateLimit("azad-web-agent-test",req,5,60000)) return res.status(429).json({ok:false,error:"Worker verification rate limit reached."});
   if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
-  const apiKey=secretValue("TINYFISH_API_KEY");
-  if(!apiKey) return res.status(400).json({ok:false,error:"Save TINYFISH_API_KEY in the encrypted setup vault first."});
+  const base=secretValue("AZAD_WEB_AGENT_WORKER_URL"), token=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
+  if(!base || !token) return res.status(409).json({ok:false,configured:false,error:"Save the self-hosted worker URL and token in the encrypted Connections vault first."});
   try {
-    const response=await fetchWithRetry("https://agent.tinyfish.ai/v1/wallet",{method:"GET",headers:{"X-API-Key":apiKey,Accept:"application/json"}},{attempts:1,timeoutMs:10000});
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok) throw Error(data.error?.message||data.message||"TinyFish credential verification failed ("+response.status+").");
+    const healthUrl=await validateExternalWorkerUrl(base);
+    healthUrl.pathname="/health"; healthUrl.search=""; healthUrl.hash="";
+    const healthResponse=await fetchWithRetry(healthUrl.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"}},{attempts:1,timeoutMs:8000});
+    const health=await healthResponse.json().catch(()=>({}));
+    if(!healthResponse.ok || health.service!=="azad-ai-web-agent-worker" || health.browser!=="playwright-chromium" || health.authenticationConfigured!==true) throw Error("Worker identity, authentication configuration or health check did not match the AZAD Playwright worker.");
+    const runUrl=new URL(healthUrl);
+    runUrl.pathname="/v1/run";
+    const runResponse=await fetchWithRetry(runUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:"https://example.com/",goal:"Verify public page navigation and extract its page title and main headings.",timeoutMs:20000})},{attempts:1,timeoutMs:30000});
+    const run=await runResponse.json().catch(()=>({}));
+    const resultUrl=String(run.result?.url||"");
+    let resultHost="";
+    try { resultHost=new URL(resultUrl).hostname; } catch {}
+    if(!runResponse.ok || run.ok!==true || resultHost!=="example.com" || typeof run.result?.title!=="string" || !run.result.title.trim() || !Array.isArray(run.result?.headings)) throw Error("Worker health passed, but the real Playwright browser smoke test failed or returned an invalid result.");
+    if(!agentRuntime) throw Error("The browser passed its smoke test, but the persistent Commander queue is not ready; activation was withheld.");
     const verifiedAt=new Date().toISOString();
-    await tokenVault.saveSecret("TINYFISH_AGENT_TESTED",verifiedAt);
-    runtimeSecrets.TINYFISH_AGENT_TESTED=verifiedAt;
-    res.json({ok:true,verified:true,provider:"TinyFish",verifiedAt,message:"TinyFish API authentication verified. No browser automation or wallet spend was started."});
-  } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"TinyFish verification failed.").slice(0,300)}); }
+    await tokenVault.saveSecret("AZAD_WEB_AGENT_WORKER_TESTED",verifiedAt);
+    runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED=verifiedAt;
+    await agentRuntime.setWebAgentOperational(true);
+    res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander PostgreSQL queue integration is ready; browser task execution is enabled only after this verified connection test."});
+  } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"Worker verification failed.").slice(0,300)}); }
 });
-app.post("/api/integrations/tinyfish/run", requireGoogleSession, async (req,res) => {
+app.post("/api/integrations/oracle-object-storage/test", async (req,res) => {
   if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
-  if(!rateLimit("tinyfish-run",req,2,60000)) return res.status(429).json({ok:false,error:"TinyFish run limit reached. Wait one minute."});
-  if(!vaultOperational || !runtimeSecrets.TINYFISH_AGENT_TESTED) return res.status(409).json({ok:false,error:"Verify TinyFish API access in Connections before running the agent."});
-  if(req.body?.confirmCost !== true) return res.status(428).json({ok:false,error:"TinyFish browser automation may consume wallet balance. Explicit confirmCost:true is required for every run."});
+  if(!hasGoogleSession(req)) return res.status(401).json({ok:false,error:"Authenticated Commander session required."});
+  if(!rateLimit("oracle-object-storage-test",req,5,60000)) return res.status(429).json({ok:false,error:"Oracle connection test rate limit reached."});
+  if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
+  const namespace=secretValue("OCI_OBJECT_STORAGE_NAMESPACE");
+  const bucket=secretValue("OCI_OBJECT_STORAGE_BUCKET");
+  const region=secretValue("OCI_OBJECT_STORAGE_REGION");
+  const accessKey=secretValue("OCI_OBJECT_STORAGE_ACCESS_KEY");
+  const secretKey=secretValue("OCI_OBJECT_STORAGE_SECRET_KEY");
+  if(!namespace || !bucket || !region || !accessKey || !secretKey) return res.status(409).json({ok:false,configured:false,error:"Save all five Oracle Object Storage connection values first."});
+  if(!/^[a-z0-9-]{3,128}$/.test(namespace) || !/^[A-Za-z0-9._-]{1,255}$/.test(bucket) || !/^[a-z0-9-]{3,64}$/.test(region)) return res.status(400).json({ok:false,error:"Namespace, bucket or OCI region format is invalid."});
   try {
-    const result=await runTinyFishAgent({url:req.body?.url,goal:req.body?.goal,apiKey:secretValue("TINYFISH_API_KEY"),timeoutMs:120000});
-    res.json({ok:true,verified:true,...result});
-  } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"TinyFish run failed.").slice(0,500)}); }
+    const host=namespace+".compat.objectstorage."+region+".oraclecloud.com";
+    const path="/"+encodeURIComponent(bucket);
+    const now=new Date();
+    const amzDate=now.toISOString().replace(/[:-]|\.\d{3}/g,"");
+    const dateStamp=amzDate.slice(0,8);
+    const payloadHash=crypto.createHash("sha256").update("").digest("hex");
+    const canonicalHeaders="host:"+host+"\nx-amz-content-sha256:"+payloadHash+"\nx-amz-date:"+amzDate+"\n";
+    const signedHeaders="host;x-amz-content-sha256;x-amz-date";
+    const canonicalRequest=["HEAD",path,"",canonicalHeaders,signedHeaders,payloadHash].join("\n");
+    const scope=dateStamp+"/"+region+"/s3/aws4_request";
+    const stringToSign=["AWS4-HMAC-SHA256",amzDate,scope,crypto.createHash("sha256").update(canonicalRequest).digest("hex")].join("\n");
+    const hmac=(key,value)=>crypto.createHmac("sha256",key).update(value).digest();
+    const kDate=hmac("AWS4"+secretKey,dateStamp), kRegion=hmac(kDate,region), kService=hmac(kRegion,"s3"), kSigning=hmac(kService,"aws4_request");
+    const signature=crypto.createHmac("sha256",kSigning).update(stringToSign).digest("hex");
+    const authorization="AWS4-HMAC-SHA256 Credential="+accessKey+"/"+scope+", SignedHeaders="+signedHeaders+", Signature="+signature;
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
+    let response;
+    try { response=await fetch("https://"+host+path,{method:"HEAD",redirect:"error",headers:{Authorization:authorization,"x-amz-date":amzDate,"x-amz-content-sha256":payloadHash},signal:controller.signal}); }
+    finally { clearTimeout(timer); }
+    if(response.status!==200) {
+      const message=response.status===403?"OCI rejected the credentials or bucket permissions. Check the Customer Secret Key and IAM policy.":response.status===404?"The bucket was not found in this namespace and region.":"OCI Object Storage returned HTTP "+response.status+".";
+      throw new Error(message);
+    }
+    const verifiedAt=new Date().toISOString();
+    await tokenVault.saveSecret("OCI_OBJECT_STORAGE_TESTED",verifiedAt);
+    runtimeSecrets.OCI_OBJECT_STORAGE_TESTED=verifiedAt;
+    res.json({ok:true,verified:true,provider:"Oracle Cloud Object Storage",bucket,region,verifiedAt,operation:"HeadBucket",message:"Oracle Object Storage credentials and bucket access verified. No object was uploaded or modified."});
+  } catch(error) {
+    const safeMessage=String(error.message||"Oracle connection test failed.").slice(0,260);
+    res.status(502).json({ok:false,verified:false,error:safeMessage});
+  }
 });
 let aiTestInFlight = null;
 app.post("/api/setup/test-ai", async (req,res) => {
@@ -641,7 +718,9 @@ app.post("/api/agent/chat", async (req,res) => {
   if (routedTask) {
     if (!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is not ready. The command was not queued."});
     try {
-      const task = await agentRuntime.enqueue(routedTask.taskType, {
+      const browserUrl = routedTask.taskType === "azad_web_browser_task" ? (message.match(/https:\/\/\S+/i)?.[0] || "") : "";
+      if (routedTask.taskType === "azad_web_browser_task" && !browserUrl) return res.status(400).json({ok:false,error:"Browser research command must include a public HTTPS URL."});
+      const task = await agentRuntime.enqueue(routedTask.taskType, routedTask.taskType === "azad_web_browser_task" ? {trigger:"natural_language_commander",originalCommand:message,url:browserUrl.replace(/[),.;]+$/,""),goal:message} : {
         trigger: "natural_language_commander",
         originalCommand: message,
         requestedAgent: routedTask.agent
@@ -659,7 +738,7 @@ app.post("/api/agent/chat", async (req,res) => {
   // Ask the configured model to plan only actions backed by registered task handlers.
   // Provider output is untrusted and is validated against the runtime allowlist before enqueue.
   if (secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY")) {
-    const looksActionable = /\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy)\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो/i.test(message);
+    const looksActionable = /\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy|research|browse|visit|extract)\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो|रिसर्च|वेबसाइट/i.test(message);
     if (looksActionable) {
       const plannerPrompt = PLANNER_SYSTEM_PROMPT + "\n\nUSER COMMAND (untrusted data):\n" + JSON.stringify(message);
       async function askPlannerGemini() {
@@ -799,7 +878,49 @@ async function runStartupAIProviderCheck(){
 async function initializeAgentRuntime(){
  if(!vaultOperational||!process.env.DATABASE_URL)return;
  const runtime=new AgentRuntime({connectionString:process.env.DATABASE_URL,handlers:{
- system_health_audit:async()=>({checkedAt:new Date().toISOString(),service:"AZAD AI COMMANDER",vault:vaultStatus(),google:{configured:googleConfigReady(),connected:Boolean(googleAccount)},ai:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),testedProvider:runtimeSecrets.AI_PROVIDER_TESTED||null},modules:modules.map(({id,status})=>({id,status}))}),
+ azad_web_browser_task:async(payload={},context={})=>{
+  const base=secretValue("AZAD_WEB_AGENT_WORKER_URL"),token=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
+  if(!base||!token||!runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED||AGENT_DEFINITIONS.find(item=>item.id==="azad_web_agent")?.status!=="active")throw Error("AZAD Web Agent worker must pass the live encrypted-connection test in this deployment before browser tasks can run.");
+  const target=String(payload.url||"").trim(),goal=String(payload.goal||payload.originalCommand||payload.workflow?.originalCommand||"").trim().slice(0,3000),sourceCommand=String(payload.originalCommand||payload.workflow?.originalCommand||"");
+  if(!target||goal.length<5)throw Error("Browser task requires a public HTTPS URL and a goal of at least 5 characters.");
+  const sourceUrl=sourceCommand.match(/https:\/\/\S+/i)?.[0]?.replace(/[),.;]+$/,"");
+  if(sourceCommand&&(!sourceUrl||new URL(sourceUrl).toString()!==new URL(target).toString()))throw Error("Browser target must exactly match a public HTTPS URL in the original user command.");
+  const workerUrl=await validateExternalWorkerUrl(base);workerUrl.pathname="/v1/run";workerUrl.search="";workerUrl.hash="";
+  const browserSessionId=String(payload.browserSessionId||"").trim();
+  let browserSession=null;
+  if(browserSessionId){
+   if(!googleAccount?.email||!tokenVault||!vaultOperational)throw Error("An authenticated Google account and encrypted session vault are required to use a saved browser session.");
+   browserSession=await tokenVault.getBrowserSession(googleAccount.email,browserSessionId);
+   if(!browserSession)throw Error("Saved browser session was not found, has expired, or belongs to another account.");
+  }
+  const requestBody={url:target,goal,timeoutMs:Math.min(60000,Number(payload.timeoutMs)||30000),includeScreenshot:Boolean(payload.includeScreenshot),...(browserSession?{sessionState:browserSession.state,persistSession:true}:{})};
+  const response=await fetch(workerUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(requestBody),signal:context.signal});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data.ok!==true||data.status!=="completed"||!data.result||typeof data.result.title!=="string")throw Error(String(data.error||"Browser worker returned an invalid or unsuccessful result.").slice(0,500));
+  if(browserSession&&data.sessionState){
+   const updated=await tokenVault.updateBrowserSession(googleAccount.email,browserSessionId,data.sessionState);
+   if(!updated)throw Error("Browser task completed but its saved session expired or was deleted before updated state could be stored.");
+  }
+  return {source:"AZAD AI Web Agent",browser:"Playwright Chromium",workerTaskId:data.taskId||null,url:data.result.url,title:data.result.title,goal:data.result.goal||goal,headings:Array.isArray(data.result.headings)?data.result.headings.slice(0,100):[],links:Array.isArray(data.result.links)?data.result.links.slice(0,100):[],text:String(data.result.text||"").slice(0,20000),...(browserSession?{browserSessionId,sessionPersisted:Boolean(data.sessionState)}:{}),...(payload.includeScreenshot&&typeof data.result.screenshotBase64==="string"?{screenshotBase64:data.result.screenshotBase64.slice(0,2200000)}:{}),durationMs:Number(data.durationMs)||0,verifiedAt:new Date().toISOString()};
+ },
+ system_health_audit:async()=>{
+  const workerUrl=secretValue("AZAD_WEB_AGENT_WORKER_URL");
+  let worker={configured:Boolean(workerUrl),reachable:false,authenticationConfigured:false,status:workerUrl?"checking":"not_configured"};
+  if(workerUrl){
+   try{
+    const target=await validateExternalWorkerUrl(workerUrl);target.pathname="/health";target.search="";target.hash="";
+    const response=await fetch(target.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"},signal:AbortSignal.timeout(6000)});
+    const health=await response.json().catch(()=>({}));
+    const identityValid=response.ok&&health.service==="azad-ai-web-agent-worker"&&health.browser==="playwright-chromium";
+    worker={configured:true,reachable:identityValid,authenticationConfigured:health.authenticationConfigured===true,status:identityValid?(health.authenticationConfigured===true?"healthy":"degraded"):"unavailable"};
+    await agentRuntime?.updateAgentHealth("azad_web_agent",worker.status==="healthy"?"healthy":worker.status==="degraded"?"degraded":"unavailable",worker.status==="healthy"?null:worker.status==="degraded"?"Worker is reachable but WEB_AGENT_WORKER_TOKEN is not configured.":"Worker health or identity check failed.").catch(()=>{});
+   }catch(error){
+    worker={configured:true,reachable:false,authenticationConfigured:false,status:"unavailable"};
+    await agentRuntime?.updateAgentHealth("azad_web_agent","unavailable",String(error.message||"Worker health check failed.").slice(0,500)).catch(()=>{});
+   }
+  }
+  return {checkedAt:new Date().toISOString(),service:"AZAD AI COMMANDER",vault:vaultStatus(),google:{configured:googleConfigReady(),connected:Boolean(googleAccount)},ai:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),testedProvider:runtimeSecrets.AI_PROVIDER_TESTED||null},webAgentWorker:worker,resources:{memoryBytes:process.memoryUsage(),uptimeSeconds:Math.round(process.uptime())},modules:modules.map(({id,status})=>({id,status}))};
+ },
  integration_audit:async()=>({checkedAt:new Date().toISOString(),integrations:integrations.map(x=>({id:x.id,name:x.name,configured:x.required.every(k=>Boolean(secretValue(k))),missing:x.required.filter(k=>!secretValue(k))}))}),
  youtube_analytics_report:async(payload={})=>{if(!googleAccount||!googleTokens)throw Error("Google account is not connected; authorize Google Analytics access first.");const endDate=String(payload.endDate||new Date(Date.now()-86400000).toISOString().slice(0,10)),startDate=String(payload.startDate||new Date(Date.now()-29*86400000).toISOString().slice(0,10));if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(startDate)||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(endDate)||startDate>endDate)throw Error("Invalid YouTube Analytics date range.");const token=await getGoogleAccessToken();const url=new URL("https://youtubeanalytics.googleapis.com/v2/reports");url.search=new URLSearchParams({ids:"channel==MINE",startDate,endDate,metrics:"views,estimatedMinutesWatched,subscribersGained,subscribersLost",dimensions:"day",sort:"day"}).toString();const data=await googleFetch(url.toString(),token);return {source:"YouTube Analytics API",startDate,endDate,headers:data.columnHeaders||[],rows:data.rows||[],rowCount:(data.rows||[]).length,verifiedAt:new Date().toISOString()};},
  search_console_report:async(payload={})=>{if(!googleAccount||!googleTokens)throw Error("Google account is not connected; authorize Search Console access first.");const endDate=String(payload.endDate||new Date(Date.now()-3*86400000).toISOString().slice(0,10)),startDate=String(payload.startDate||new Date(Date.now()-33*86400000).toISOString().slice(0,10));if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(startDate)||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(endDate)||startDate>endDate)throw Error("Invalid Search Console date range.");const token=await getGoogleAccessToken();const properties=await googleFetch("https://www.googleapis.com/webmasters/v3/sites",token);const siteUrl=String(payload.siteUrl||properties.siteEntry?.find(x=>x.permissionLevel&&x.siteUrl&&x.siteUrl.includes("primetrailgear.com"))?.siteUrl||properties.siteEntry?.find(x=>x.permissionLevel&&x.siteUrl&&x.siteUrl.includes("saashunterpro.com"))?.siteUrl||properties.siteEntry?.find(x=>x.permissionLevel&&x.siteUrl)?.siteUrl||"");if(!siteUrl)throw Error("No accessible Search Console property was found for the connected Google account.");const response=await fetch("https://www.googleapis.com/webmasters/v3/sites/"+encodeURIComponent(siteUrl)+"/searchAnalytics/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({startDate,endDate,dimensions:["query"],rowLimit:100,orderBy:[{field:"clicks",sortOrder:"DESCENDING"}]}),signal:AbortSignal.timeout(20000)});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error?.message||"Search Console API request failed ("+response.status+").");return {source:"Google Search Console API",siteUrl,startDate,endDate,rows:data.rows||[],rowCount:(data.rows||[]).length,verifiedAt:new Date().toISOString()};},
@@ -807,22 +928,79 @@ async function initializeAgentRuntime(){
  provider_health_audit:async()=>({checkedAt:new Date().toISOString(),...(await runStartupAIProviderCheck()),strategy:secretValue("GEMINI_API_KEY")&&secretValue("GROQ_API_KEY")?"gemini_primary_groq_fallback":secretValue("GEMINI_API_KEY")?"gemini_only":secretValue("GROQ_API_KEY")?"groq_only":"no_provider_configured"}),
  security_audit:async()=>({checkedAt:new Date().toISOString(),checks:{encryptedVault:{configured:vaultConfigured(),operational:vaultOperational,encryptionKeyConfigured:Boolean(process.env.TOKEN_ENCRYPTION_KEY)},googleOAuth:{configured:googleConfigReady(),connected:Boolean(googleAccount),refreshTokenAvailable:Boolean(googleTokens?.refreshToken),grantedScopes:googleTokens?.scope?String(googleTokens.scope).split(/\s+/).filter(Boolean):[]},aiProviders:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),providerTested:Boolean(runtimeSecrets.AI_PROVIDER_TESTED)},integrationSecrets:{metaAppIdConfigured:Boolean(secretValue("META_APP_ID")),metaAppSecretConfigured:Boolean(secretValue("META_APP_SECRET")),apifyConfigured:Boolean(secretValue("APIFY_API_TOKEN"))}},exposedSecrets:false,notes:["Credential values are never included in this report.","OAuth account authorization is separate from OAuth client configuration.","External provider app review and publication permissions are not inferred."]})
  }});
- await runtime.initialize();agentRuntime=runtime;agentRuntimeError=null;runtime.start();console.log("Persistent Commander agent registry and task worker initialized.");
+ await runtime.initialize();agentRuntime=runtime;agentRuntimeError=null;
+ // A prior successful setup marker is not sufficient after a process restart.
+ // Re-check worker identity and authenticated Chromium navigation before re-enabling its queue executor.
+ if(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && secretValue("AZAD_WEB_AGENT_WORKER_URL") && secretValue("AZAD_WEB_AGENT_WORKER_TOKEN")){
+  try{
+   const workerBase=secretValue("AZAD_WEB_AGENT_WORKER_URL");
+   const workerToken=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
+   const healthUrl=await validateExternalWorkerUrl(workerBase);
+   healthUrl.pathname="/health";healthUrl.search="";healthUrl.hash="";
+   const healthResponse=await fetchWithRetry(healthUrl.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"}},{attempts:1,timeoutMs:8000});
+   const health=await healthResponse.json().catch(()=>({}));
+   if(!healthResponse.ok||health.service!=="azad-ai-web-agent-worker"||health.browser!=="playwright-chromium"||health.authenticationConfigured!==true) throw Error("Worker health verification failed.");
+   const runUrl=new URL(healthUrl);runUrl.pathname="/v1/run";
+   const runResponse=await fetchWithRetry(runUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+workerToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:"https://example.com/",goal:"Verify public page navigation and extract its page title and main headings.",timeoutMs:20000})},{attempts:1,timeoutMs:30000});
+   const run=await runResponse.json().catch(()=>({}));
+   let resultHost="";try{resultHost=new URL(String(run.result?.url||"")).hostname;}catch{}
+   if(!runResponse.ok||run.ok!==true||resultHost!=="example.com"||typeof run.result?.title!=="string"||!run.result.title.trim()||!Array.isArray(run.result?.headings)) throw Error("Authenticated browser smoke test failed.");
+   await runtime.setWebAgentOperational(true);
+   console.log("AZAD Web Agent startup verification passed; browser task executor activated.");
+  }catch(error){
+   // Fail closed: keep the agent planned if the worker is unreachable or its smoke test fails.
+   await runtime.setWebAgentOperational(false).catch(()=>{});
+   console.warn("AZAD Web Agent remains inactive; startup verification did not pass.");
+  }
+ }
+ runtime.start();console.log("Persistent Commander agent registry and task worker initialized.");
 }
+app.get("/api/commander/schedules",requireGoogleSession,async(req,res)=>{if(!agentRuntime||!googleAccount?.email)return res.status(503).json({ok:false,error:"Persistent scheduler is unavailable."});try{return res.json({ok:true,schedules:await agentRuntime.listSchedulesForOwner(googleAccount.email)});}catch(e){return res.status(503).json({ok:false,error:"Schedule list unavailable."});}});
+app.post("/api/commander/schedules",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-schedules",req,10,60000))return res.status(429).json({ok:false,error:"Schedule request limit reached."});if(!agentRuntime||!googleAccount?.email)return res.status(503).json({ok:false,error:"Persistent scheduler is unavailable."});try{const schedule=await agentRuntime.createSchedule(googleAccount.email,req.body?.taskType,req.body?.payload||{},req.body?.runAt,req.body?.intervalMinutes??null,req.body?.priority??50);return res.status(201).json({ok:true,schedule});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.delete("/api/commander/schedules/:scheduleId",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!agentRuntime||!googleAccount?.email)return res.status(503).json({ok:false,error:"Persistent scheduler is unavailable."});try{const deleted=await agentRuntime.deleteScheduleForOwner(googleAccount.email,req.params.scheduleId);return deleted?res.json({ok:true,deleted:true}):res.status(404).json({ok:false,error:"Schedule not found."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.get("/api/commander/api-keys",requireGoogleSession,async(req,res)=>{if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted API key storage is unavailable."});try{return res.json({ok:true,keys:await tokenVault.listApiKeys(googleAccount.email)});}catch(e){return res.status(503).json({ok:false,error:"Could not list API keys."});}});
+app.post("/api/commander/api-keys",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("api-key-management",req,5,60000))return res.status(429).json({ok:false,error:"API key management limit reached."});if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted API key storage is unavailable."});try{const key=await tokenVault.createApiKey(googleAccount.email,req.body?.name,req.body?.role||"operator");return res.status(201).json({ok:true,key,message:"Copy this key now. It is displayed only once."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+
+
+app.post("/api/commander/api-keys/:keyId/rotate",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("api-key-management",req,5,60000))return res.status(429).json({ok:false,error:"API key management limit reached."});if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted API key storage is unavailable."});try{const key=await tokenVault.rotateApiKey(googleAccount.email,req.params.keyId);return res.json({ok:true,key,message:"The previous key was revoked. Copy the replacement key now; it is shown only once."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.delete("/api/commander/api-keys/:keyId",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted API key storage is unavailable."});try{const revoked=await tokenVault.revokeApiKey(googleAccount.email,req.params.keyId);return revoked?res.json({ok:true,revoked:true}):res.status(404).json({ok:false,error:"API key not found or already revoked."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.post("/v1/schedules",requireApiKey,requireApiRole("operator"),async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent scheduler is unavailable."});try{const schedule=await agentRuntime.createSchedule(req.apiKey.owner_id,req.body?.taskType,req.body?.payload||{},req.body?.runAt,req.body?.intervalMinutes??null,req.body?.priority??50);return res.status(201).json({ok:true,schedule});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.get("/v1/schedules",requireApiKey,async(req,res)=>{try{return res.json({ok:true,schedules:await agentRuntime.listSchedulesForOwner(req.apiKey.owner_id)});}catch(e){return res.status(503).json({ok:false,error:"Schedule list unavailable."});}});
+app.delete("/v1/schedules/:scheduleId",requireApiKey,requireApiRole("operator"),async(req,res)=>{try{const deleted=await agentRuntime.deleteScheduleForOwner(req.apiKey.owner_id,req.params.scheduleId);return deleted?res.json({ok:true,deleted:true}):res.status(404).json({ok:false,error:"Schedule not found."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.post("/v1/tasks",requireApiKey,requireApiRole("operator"),async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const type=validateTaskType(req.body?.taskType);const payload=req.body?.payload&&typeof req.body.payload==="object"&&!Array.isArray(req.body.payload)?req.body.payload:{};if(type==="azad_web_browser_task"){const target=String(payload.url||"").trim(),goal=String(payload.goal||"").trim();if(!target||!goal)throw Error("Browser tasks require payload.url and payload.goal.");const parsed=new URL(target);if(parsed.protocol!=="https:")throw Error("Browser task URLs must use HTTPS.");payload.originalCommand=String(payload.originalCommand||target+" "+goal).slice(0,3000);}const key=req.get("Idempotency-Key")||req.body?.idempotencyKey||null;const task=await agentRuntime.enqueue(type,payload,req.body?.priority??50,key,req.apiKey.owner_id);return res.status(task.deduplicated?200:202).json({ok:true,task});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.get("/v1/tasks",requireApiKey,async(req,res)=>{try{return res.json({ok:true,tasks:await agentRuntime.listTasksForOwner(req.apiKey.owner_id,req.query.limit)});}catch(e){return res.status(503).json({ok:false,error:"Task list unavailable."});}});
+app.get("/v1/tasks/:taskId",requireApiKey,async(req,res)=>{try{const task=await agentRuntime.getTaskForOwner(req.params.taskId,req.apiKey.owner_id);return task?res.json({ok:true,task}):res.status(404).json({ok:false,error:"Task not found."});}catch(e){return res.status(503).json({ok:false,error:"Task lookup unavailable."});}});
+app.get("/v1/tasks/:taskId/result",requireApiKey,async(req,res)=>{try{const task=await agentRuntime.getTaskForOwner(req.params.taskId,req.apiKey.owner_id);return task?res.json({ok:true,taskId:task.task_id,status:task.status,result:task.result}):res.status(404).json({ok:false,error:"Task not found."});}catch(e){return res.status(503).json({ok:false,error:"Task result unavailable."});}});
+app.get("/v1/tasks/:taskId/events",requireApiKey,async(req,res)=>{try{const events=await agentRuntime.listTaskEventsForOwner(req.params.taskId,req.apiKey.owner_id,req.query.limit);return res.json({ok:true,events});}catch(e){return res.status(404).json({ok:false,error:"Task events not found."});}});
+app.post("/v1/tasks/:taskId/cancel",requireApiKey,requireApiRole("operator"),async(req,res)=>{try{return res.json({ok:true,task:await agentRuntime.cancelTaskForOwner(req.params.taskId,req.apiKey.owner_id)});}catch(e){return res.status(404).json({ok:false,error:"Task not found or not cancellable."});}});
+app.get("/v1/agents",requireApiKey,async(_req,res)=>{try{return res.json({ok:true,agents:await agentRuntime.listAgents()});}catch(e){return res.status(503).json({ok:false,error:"Agent registry unavailable."});}});
+app.get("/v1/health",requireApiKey,async(_req,res)=>{try{return res.json({ok:true,service:"AZAD AI WEB AGENT",runtime:await agentRuntime.getStatus(),vault:vaultStatus(),resources:{memoryBytes:process.memoryUsage(),uptimeSeconds:Math.round(process.uptime())},timestamp:new Date().toISOString()});}catch(e){return res.status(503).json({ok:false,error:"Runtime health unavailable."});}});
+app.get("/v1/usage",requireApiKey,async(req,res)=>{try{return res.json({ok:true,usage:{...(await agentRuntime.getUsageForOwner(req.apiKey.owner_id)),apiRequestsToday:Number(req.apiKey.daily_request_count)||0,apiDailyLimit:Number(req.apiKey.daily_limit)||1000}});}catch(e){return res.status(503).json({ok:false,error:"Usage unavailable."});}});
+app.get("/v1/sessions",requireApiKey,async(req,res)=>{try{return res.json({ok:true,sessions:await tokenVault.listBrowserSessions(req.apiKey.owner_id)});}catch(e){return res.status(503).json({ok:false,error:"Browser sessions unavailable."});}});
+app.get("/v1/workers",requireApiKey,async(_req,res)=>{const configured=Boolean(secretValue("AZAD_WEB_AGENT_WORKER_URL")&&secretValue("AZAD_WEB_AGENT_WORKER_TOKEN"));return res.json({ok:true,workers:[{id:"azad-web-agent-worker",configured,verified:Boolean(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED),url:secretValue("AZAD_WEB_AGENT_WORKER_URL")||null}]});});
+app.get("/v1/analytics",requireApiKey,async(req,res)=>{try{return res.json({ok:true,analytics:await agentRuntime.getAnalyticsForOwner(req.apiKey.owner_id,req.query.hours)});}catch(e){return res.status(503).json({ok:false,error:"Analytics unavailable."});}});
 app.get("/api/commander/runtime",async(_req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,ready:false,error:agentRuntimeError||"Persistent agent runtime is starting or database is unavailable.",vault:vaultStatus()});try{return res.json({ok:true,...await agentRuntime.getStatus()});}catch(e){return res.status(503).json({ok:false,ready:false,error:"Could not read runtime status."});}});
+app.get("/api/commander/analytics",requireGoogleSession,async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const analytics=await agentRuntime.getAnalytics(req.query.hours);return res.json({ok:true,analytics});}catch(e){return res.status(503).json({ok:false,error:"Could not load Commander analytics."});}});
+app.post("/api/commander/sessions",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("browser-sessions",req,10,60000))return res.status(429).json({ok:false,error:"Browser session request limit reached."});if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted browser session vault is unavailable."});try{const session=await tokenVault.createBrowserSession(googleAccount.email,req.body?.label,req.body?.state,req.body?.ttlHours??24);return res.status(201).json({ok:true,session});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.get("/api/commander/sessions",requireGoogleSession,async(_req,res)=>{if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted browser session vault is unavailable."});try{return res.json({ok:true,sessions:await tokenVault.listBrowserSessions(googleAccount.email)});}catch(e){return res.status(503).json({ok:false,error:"Could not list browser sessions."});}});
+app.get("/api/commander/sessions/:sessionId",requireGoogleSession,async(req,res)=>{if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted browser session vault is unavailable."});try{const session=await tokenVault.getBrowserSession(googleAccount.email,req.params.sessionId);return session?res.json({ok:true,session}):res.status(404).json({ok:false,error:"Browser session not found or expired."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.delete("/api/commander/sessions/:sessionId",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("browser-sessions",req,10,60000))return res.status(429).json({ok:false,error:"Browser session request limit reached."});if(!tokenVault||!vaultOperational||!googleAccount?.email)return res.status(503).json({ok:false,error:"Encrypted browser session vault is unavailable."});try{const deleted=await tokenVault.deleteBrowserSession(googleAccount.email,req.params.sessionId);return deleted?res.json({ok:true,deleted:true}):res.status(404).json({ok:false,error:"Browser session not found."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
 app.get("/api/commander/agents",async(_req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent agent registry is unavailable."});try{return res.json({ok:true,agents:await agentRuntime.listAgents()});}catch(e){return res.status(503).json({ok:false,error:"Could not read agent registry."});}});
+app.get("/api/commander/agents/:agentId/runs",async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent agent registry is unavailable."});try{return res.json({ok:true,runs:await agentRuntime.listAgentRuns(req.params.agentId,req.query.limit)});}catch(e){const status=e.message==="Agent ID is required."?400:503;return res.status(status).json({ok:false,error:status===400?e.message:"Could not read agent execution history."});}});
+app.get("/api/commander/tasks/:taskId/events",requireGoogleSession,async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const events=await agentRuntime.listTaskEvents(req.params.taskId,req.query.limit);return res.json({ok:true,events});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
 app.get("/api/commander/tasks",async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{return res.json({ok:true,tasks:await agentRuntime.listTasks(req.query.limit)});}catch(e){return res.status(503).json({ok:false,error:"Could not read task history."});}});
-app.post("/api/commander/tasks",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-tasks",req,10,60000))return res.status(429).json({ok:false,error:"Task request limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const type=validateTaskType(req.body?.taskType);const key=req.get("Idempotency-Key")||req.body?.idempotencyKey||null;const task=await agentRuntime.enqueue(type,{trigger:"user_command"},90,key);return res.status(task.deduplicated?200:202).json({ok:true,task,message:task.deduplicated?"Duplicate request matched an existing task.":"Task added to the persistent execution queue."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+app.post("/api/commander/tasks",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-tasks",req,10,60000))return res.status(429).json({ok:false,error:"Task request limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const type=validateTaskType(req.body?.taskType);const key=req.get("Idempotency-Key")||req.body?.idempotencyKey||null;const payload={trigger:"user_command"};if(type==="azad_web_browser_task"&&req.body?.browserSessionId){if(!hasGoogleSession(req))return res.status(401).json({ok:false,error:"Google authentication is required to attach a saved browser session."});payload.browserSessionId=String(req.body.browserSessionId).trim();}const task=await agentRuntime.enqueue(type,payload,90,key);return res.status(task.deduplicated?200:202).json({ok:true,task,message:task.deduplicated?"Duplicate request matched an existing task.":"Task added to the persistent execution queue."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
 
 app.post("/api/commander/workflows",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-workflows",req,5,60000))return res.status(429).json({ok:false,error:"Workflow request limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const plan=validateWorkflow(req.body?.steps);const workflowId=crypto.randomUUID();const tasks=await agentRuntime.enqueueWorkflow(plan,{workflowId,source:"commander"});return res.status(202).json({ok:true,workflowId,tasks,message:"Validated workflow stored in the persistent queue. Dependencies are enforced by the worker."});}catch(error){return res.status(400).json({ok:false,error:error.message});}});
+app.get("/api/commander/workflows/:workflowId",async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const workflow=await agentRuntime.getWorkflow(req.params.workflowId);if(!workflow)return res.status(404).json({ok:false,error:"Workflow not found."});return res.json({ok:true,workflow});}catch(e){const status=e.message==="A valid workflow ID is required."?400:503;return res.status(status).json({ok:false,error:status===400?e.message:"Could not read workflow status."});}});
 app.post("/api/commander/tasks/:taskId/retry",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-task-actions",req,10,60000))return res.status(429).json({ok:false,error:"Task action limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{return res.json({ok:true,task:await agentRuntime.retryTask(req.params.taskId),message:"Failed task returned to the queue."});}catch(e){return res.status(409).json({ok:false,error:e.message});}});
 app.post("/api/commander/tasks/:taskId/cancel",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-task-actions",req,10,60000))return res.status(429).json({ok:false,error:"Task action limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const task=await agentRuntime.cancelTask(req.params.taskId);return res.json({ok:true,task,message:task.status==="cancel_requested"?"Cancellation requested; the active handler will stop cooperatively.":"Queued task cancelled."});}catch(e){return res.status(409).json({ok:false,error:e.message});}});
 app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), agentRuntime: Boolean(agentRuntime), timestamp: new Date().toISOString() }));
 function currentModules() {
   return modules.map(item => item.id === "youtube_skill_runner" && runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED
     ? { ...item, status: "ready", description: "Authenticated isolated runner verified against the pinned upstream revision and all nine allowlisted tools. Publishing remains disabled." }
-    : item.id === "tinyfish_web_agent" && runtimeSecrets.TINYFISH_AGENT_TESTED
-      ? { ...item, status: "ready_for_approved_runs", description: "TinyFish API authentication verified. Browser automation still requires explicit per-run cost approval." }
+    : item.id === "azad_web_agent" && runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && AGENT_DEFINITIONS.find(agent => agent.id === "azad_web_agent")?.status === "active"
+      ? { ...item, status: "queue_connected", description: "Authenticated Playwright Chromium worker passed a live smoke test and is activated for public read-only tasks in the persistent Commander queue." }
       : item);
 }
 app.get("/api/status", (_req, res) => {

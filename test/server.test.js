@@ -177,6 +177,32 @@ test("AI setup client automatically tests after saving and preserves actionable 
   assert.match(source, /AI connection test असफल/);
 });
 
+test("Oracle Object Storage verification requires same-origin and authenticated Commander session", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const crossOrigin = await fetch(base + "/api/integrations/oracle-object-storage/test", { method: "POST" });
+  assert.equal(crossOrigin.status, 403);
+  const unauthenticated = await fetch(base + "/api/integrations/oracle-object-storage/test", {
+    method: "POST",
+    headers: { Origin: "https://127.0.0.1:" + server.address().port, "Content-Type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(unauthenticated.status, 401);
+  const body = await unauthenticated.json();
+  assert.equal(body.ok, false);
+  assert.equal(JSON.stringify(body).includes("OCI_OBJECT_STORAGE_SECRET_KEY"), false);
+});
+
+test("Oracle Object Storage setup form and connection verification are wired without exposing credentials", () => {
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  assert.match(source, /oracle-connection-form/);
+  assert.match(source, /OCI_OBJECT_STORAGE_SECRET_KEY/);
+  assert.match(source, /api\/integrations\/oracle-object-storage\/test/);
+  assert.match(source, /Save securely &amp; Test Oracle Connection/);
+});
+
 test("YouTube Skill runner verification requires a same-origin authenticated Commander session", async (t) => {
   const server = app.listen(0);
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -242,4 +268,64 @@ test("Gmail integration is listed without exposing account or token data", async
   assert.equal(gmail.name, "Gmail (Read-only Inbox)");
   assert.ok(gmail.required.includes("GOOGLE_CLIENT_ID"));
   assert.equal("accessToken" in gmail, false);
+});
+
+test("private Commander analytics and task events require an authenticated Google session",async(t)=>{
+ const server=app.listen(0);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ for(const path of ["/api/commander/analytics?hours=24","/api/commander/tasks/example-task/events"]){
+  const response=await fetch(base+path);
+  assert.equal(response.status,401,path);
+  const body=await response.json();
+  assert.equal(body.authenticated,false,path);
+ }
+});
+
+test("browser session endpoints require an authenticated Google session", async (t) => {
+  const server=app.listen(0);
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const list=await fetch(base+"/api/commander/sessions");
+  assert.equal(list.status,401);
+  const create=await fetch(base+"/api/commander/sessions",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://commander.example.com"},body:JSON.stringify({label:"test",state:{cookies:[]}})});
+  assert.equal(create.status,401);
+  const read=await fetch(base+"/api/commander/sessions/123e4567-e89b-42d3-a456-426614174000");
+  assert.equal(read.status,401);
+  const remove=await fetch(base+"/api/commander/sessions/123e4567-e89b-42d3-a456-426614174000",{method:"DELETE",headers:{Origin:"https://commander.example.com"}});
+  assert.equal(remove.status,401);
+});
+
+test("versioned API endpoints reject requests without an API key",async(t)=>{
+ const server=app.listen(0);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ for(const path of ["/v1/health","/v1/agents","/v1/tasks","/v1/usage","/v1/sessions","/v1/workers","/v1/analytics","/v1/schedules"]){
+  const response=await fetch(base+path);
+  assert.equal(response.status,401,path);
+  const body=await response.json();assert.equal(body.ok,false,path);
+ }
+});
+
+test("browser and schedule management endpoints require Google authentication",async(t)=>{
+ const server=app.listen(0);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ for(const [path,options] of [
+  ["/api/commander/schedules",{}],
+  ["/api/commander/schedules",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://commander.example.com"},body:JSON.stringify({taskType:"system_health_audit",payload:{},runAt:new Date(Date.now()+120000).toISOString()})}],
+  ["/api/commander/schedules/123e4567-e89b-42d3-a456-426614174000",{method:"DELETE",headers:{Origin:"https://commander.example.com"}}]
+ ]){
+  const response=await fetch(base+path,options);assert.equal(response.status,401,path);
+ }
+});
+
+test("Commander re-verifies a previously configured browser worker after restart before activating its agent", () => {
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../server"), "utf8");
+  const startup = source.slice(source.indexOf("async function initializeAgentRuntime"));
+  assert.ok(startup.includes("runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED"));
+  assert.ok(startup.includes('health.service!=="azad-ai-web-agent-worker"'));
+  assert.ok(startup.includes('Authorization:"Bearer "+workerToken'));
+  assert.ok(startup.includes('pathname="/v1/run"'));
+  assert.ok(startup.includes("await runtime.setWebAgentOperational(true)"));
+  assert.ok(startup.includes("await runtime.setWebAgentOperational(false)"));
+  assert.ok(startup.indexOf("setWebAgentOperational(true)") < startup.indexOf("runtime.start()"));
 });

@@ -30,3 +30,27 @@ h1{font-size:20px}
 .setup-brand-logo{display:block;width:min(100%,390px);height:auto;margin:0 0 16px}
 .footer-mark{width:18px;height:18px;vertical-align:middle;margin-right:5px}
 @media(max-width:800px){.brand{margin:0 5px}.brand-logo{width:160px;max-width:42vw}.header-mark{width:28px;height:28px}}
+
+
+/* Connections workflow: visible actions, clear status, mobile-friendly controls */
+.integration{align-items:flex-start;gap:16px}
+.integration-main{flex:1;min-width:0}
+.integration-main>b{display:block;font-size:15px;margin-bottom:5px}
+.integration-main small{display:block;line-height:1.65}
+.integration-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:220px}
+.integration-actions em{flex-basis:100%;font-weight:700}
+.integration-actions button,.integration-actions a.action{min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:10px 13px;border-radius:9px;font-size:12px;font-weight:750;white-space:normal;text-align:center}
+.integration-actions a.action,.integration a.action{color:#10251a;background:var(--accent)}
+.integration-actions button{background:#20382b;color:var(--text);border:1px solid #45604d}
+.integration-actions button:disabled{opacity:.55;cursor:wait}
+.integration-help{margin-top:14px;border-color:#45604d}
+.integration-help h3{margin-top:0}
+.integration-help ol{line-height:1.8}
+#gemini-fix-status{padding:9px 11px;border-left:3px solid var(--accent);background:#0d1912;border-radius:5px;overflow-wrap:anywhere}
+@media(max-width:800px){
+ .integration{align-items:stretch}
+ .integration-actions{min-width:0;width:100%;gap:8px}
+ .integration-actions em{flex-basis:100%}
+ .integration-actions button,.integration-actions a.action{flex:1 1 145px;min-width:0}
+ .integration-main small code{overflow-wrap:anywhere}
+}

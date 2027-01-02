@@ -41,3 +41,39 @@ jobs:
             -d '{"tool":"hookscore","input":{"hook":"Why do viewers leave before thirty seconds?"}}' \
             http://127.0.0.1:8080/v1/run >/tmp/runner-result.json
           python -c 'import json; d=json.load(open("/tmp/runner-result.json")); assert d["ok"] is True and d["tool"] == "hookscore" and d["result"]'
+
+      - name: Validate encrypted PostgreSQL backup runner
+        run: |
+          node --check backup/run.js
+          node --check backup/decrypt.js
+          node --test backup/crypto.test.js
+          node -e 'const { encryptionKey } = require("./backup/run"); process.env.BACKUP_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; if (encryptionKey().length !== 32) process.exit(1)'
+      - name: Build isolated PostgreSQL backup image
+        run: |
+          docker build -f backup/Dockerfile -t azad-commander-backup:ci .
+          docker run --rm azad-commander-backup:ci pg_dump --version
+      - name: Validate independent browser worker syntax
+        run: |
+          node --check workers/web-agent/server.js
+          node --check workers/web-agent/public-connect-proxy.js
+      - name: Test browser worker egress security policy
+        run: node --test workers/web-agent/*.test.js
+      - name: Build independent Playwright browser worker
+        run: docker build -t azad-ai-web-agent:ci workers/web-agent
+      - name: Audit browser worker production dependencies
+        run: docker run --rm azad-ai-web-agent:ci npm audit --omit=dev --audit-level=high
+      - name: Smoke-test independent browser worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="azad-web-agent-ci-token-0123456789abcdef"
+          docker run -d --init --ipc=host --name azad-web-agent-ci --cap-add=SYS_ADMIN -e WEB_AGENT_WORKER_TOKEN="$token" -p 8090:8090 azad-ai-web-agent:ci
+          trap 'docker rm -f azad-web-agent-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8090/health >/tmp/web-agent-health.json; then break; fi
+            sleep 1
+          done
+          python -c 'import json; d=json.load(open("/tmp/web-agent-health.json")); assert d["ok"] is True and d["service"] == "azad-ai-web-agent-worker" and d["browser"] == "playwright-chromium" and d["authenticationConfigured"] is True'
+          code=$(curl --max-time 70 -sS -o /tmp/web-agent-result.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"url":"https://example.com","goal":"Extract the page title and headings","sessionState":{"cookies":[{"name":"azad-ci-session","value":"persist-me","domain":"example.com","path":"/","expires":-1,"httpOnly":false,"secure":true,"sameSite":"Lax"}],"origins":[]},"persistSession":true}' http://127.0.0.1:8090/v1/run) || { docker logs azad-web-agent-ci; exit 1; }
+          if [ "$code" != "200" ]; then cat /tmp/web-agent-result.json; docker logs azad-web-agent-ci; exit 1; fi
+          python -c 'import json; d=json.load(open("/tmp/web-agent-result.json")); assert d["ok"] is True and d["status"] == "completed" and "Example Domain" in d["result"]["title"] and any(c["name"] == "azad-ci-session" and c["value"] == "persist-me" for c in d["sessionState"]["cookies"])'
