@@ -64,3 +64,9 @@ This register records the requested upstream projects and the safe integration b
 ## Operational truth
 
 The upstream projects are not one combined executable. They have different runtimes, licenses, permission models and cost profiles. Keep each isolated and report its own verified status. Do not mark an agent active because a repository was linked or documentation was added.
+
+## Commander integration registry and encrypted setup
+
+The Commander integration registry now includes explicit service connection requirements for TimesFM, the YouTube Agent Skill runner, Open Generative AI and Sellbird, alongside MoneyPrinterTurbo. Their URL/token fields are accepted by the existing same-origin, rate-limited setup endpoint and stored through the encrypted PostgreSQL vault. The status API reports only configured/missing fields and never returns credential values.
+
+These entries are configuration readiness only: they do not imply the upstream project has been deployed, its API contract has been validated, or its agent is operational. The modules endpoint explicitly reports TimesFM, the YouTube runner, Open Generative AI and Sellbird as unavailable until their runtime bridges are implemented and tested. Do not enter these values until the corresponding isolated service exists and its authentication contract is confirmed.
