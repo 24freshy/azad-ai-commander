@@ -113,3 +113,11 @@ test("API key rotation atomically revokes the old key and returns a replacement 
  assert.match(rotated.api_key,/^azad_live_[A-Za-z0-9_-]{43}$/);assert.equal(rotated.name,"CI key");assert.equal(rotated.role,"operator");assert.equal(rotated.rotated_from,id);
  assert.ok(calls.includes("BEGIN")&&calls.includes("COMMIT"));assert.ok(calls.some(sql=>sql.startsWith("UPDATE commander_api_keys SET revoked_at")));assert.equal(calls.at(-1),"RELEASE");
 });
+
+test("API key authentication reports exhausted daily quotas without accepting the key",async()=>{
+ const {TokenVault}=require("../lib/token-vault");const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;let calls=0;
+ const raw="azad_live_"+"a".repeat(43);
+ vault.pool={query:async(sql)=>{calls++;if(sql.startsWith("UPDATE commander_api_keys SET last_used_at"))return {rows:[]};if(sql.startsWith("SELECT key_id,owner_id,role,daily_limit"))return {rows:[{key_id:"11111111-1111-4111-8111-111111111111",owner_id:"owner@example.com",role:"operator",daily_limit:1000,daily_request_count:1000,quotaExceeded:true}]};return {rows:[]};}};
+ const identity=await vault.authenticateApiKey(raw);
+ assert.equal(identity.quotaExceeded,true);assert.equal(identity.daily_request_count,1000);assert.equal(calls,2);
+});
