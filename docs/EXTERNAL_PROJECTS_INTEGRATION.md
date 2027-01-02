@@ -49,6 +49,18 @@ This register records the requested upstream projects and the safe integration b
 - Safety boundary: do not expose Sellbird's local dashboard to the public internet, do not copy mailbox secrets into the Commander, and do not enable autopilot sending. A future adapter must use Sellbird's restricted agent permissions, keep approval for every send, respect opt-outs and rate limits, and log all actions.
 - Activation gate: a user-controlled local Sellbird instance, secure MCP bridge, identity verification, read-only API test, and explicit approval before any outbound email.
 
+## 6. MoneyPrinterTurbo — Short-video production
+
+- Upstream: https://github.com/harry0703/MoneyPrinterTurbo
+- Pinned upstream revision inspected on 2027-01-02: `2952bc1e2fd38cc237ac855c7c6bf246d5f07598`.
+- License: MIT; preserve the upstream LICENSE and notices if any source is vendored.
+- Runtime: official Python package `mpt`, Python 3.11+, with a WebUI and CLI. It assembles scripts, footage, narration, subtitles, background music and rendered short videos. Its dependency stack is substantial and includes FFmpeg/media and speech components.
+- API surface inspected: FastAPI application with a ping endpoint and authenticated v1 video/task routes. When API-key authentication is enabled, requests use the `x-api-key` header. Video creation is a billable/compute-intensive side effect depending on selected providers and materials.
+- Commander changes: Video Production Agent now declares `moneyprinterturbo_video_generation` as a planned capability; the integration registry expects `MONEYPRINTERTURBO_BASE_URL` and `MONEYPRINTERTURBO_API_KEY` and reports their absence instead of claiming a connection.
+- Current state: MoneyPrinterTurbo is **not deployed or connected**. No video task is dispatched and no provider/API spend is triggered by this registry change. The Render Node service is not a suitable place to install the full Python/media stack.
+- Safe activation path: deploy MoneyPrinterTurbo as a separate isolated worker/service with persistent storage and a bounded queue; configure API-key authentication; connect its HTTPS API through a narrow adapter; enforce per-job approval/spend limits; poll task state; download output into controlled storage; verify the file with ffprobe before marking a render complete.
+- Activation gate: authenticated ping/API test, bounded request schema, provider allowlist, max duration/resolution/parallel jobs, explicit cost authorization, task timeout/retry policy, output integrity check and an end-to-end render test.
+
 ## Operational truth
 
-The four upstream projects are not one combined executable. They have different runtimes, licenses, permission models and cost profiles. Keep each isolated and report its own verified status. Do not mark an agent active because a repository was linked or documentation was added.
+The upstream projects are not one combined executable. They have different runtimes, licenses, permission models and cost profiles. Keep each isolated and report its own verified status. Do not mark an agent active because a repository was linked or documentation was added.
