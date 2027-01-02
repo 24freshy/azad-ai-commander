@@ -315,7 +315,7 @@ function connectionAudit() {
       groq: { configured: Boolean(secretValue("GROQ_API_KEY")), role: secretValue("GEMINI_API_KEY") ? "automatic_fallback" : "primary" },
       strategy: secretValue("GEMINI_API_KEY") && secretValue("GROQ_API_KEY") ? "gemini_primary_groq_fallback" : secretValue("GEMINI_API_KEY") ? "gemini_only" : secretValue("GROQ_API_KEY") ? "groq_only" : "local_operations_only"
     },
-    integrations: items.map(x => ({ id:x.id, name:x.name, provider:x.provider, ready:x.status === "credentials_present", missing:x.missing })),
+    integrations: items.map(x => ({ id:x.id, name:x.name, provider:x.provider, ready:x.verified || x.status === "credentials_present", verified:x.verified, missing:x.missing })),
     nextActions: [
       ...(!google.configured ? ["Render Environment में GOOGLE_CLIENT_ID और GOOGLE_CLIENT_SECRET जोड़ें।"] : !google.connected ? ["Dashboard के Google Account सेक्शन से Connect Google दबाकर अनुमति दें।"] : []),
       ...(!process.env.DATABASE_URL ? ["Render PostgreSQL का Internal Database URL, DATABASE_URL में जोड़ें।"] : !vault.ready ? ["PostgreSQL कनेक्शन और encrypted vault की जाँच करें।"] : []),
@@ -661,7 +661,7 @@ app.post("/api/commander/tasks/:taskId/cancel",async(req,res)=>{if(!isSameOrigin
 app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), agentRuntime: Boolean(agentRuntime), timestamp: new Date().toISOString() }));
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
-  res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, vault: vaultStatus(), summary: { total: statuses.length, configured: statuses.filter(x => x.status === "credentials_present").length, pending: statuses.filter(x => x.status !== "credentials_present").length } });
+  res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, vault: vaultStatus(), summary: { total: statuses.length, configured: statuses.filter(x => x.verified || x.status === "credentials_present").length, pending: statuses.filter(x => !x.verified).length } });
 });
 app.get("/api/modules", (_req, res) => res.json({ modules }));
 app.get("/api/integrations", (_req, res) => res.json({ integrations: integrations.map(integrationStatus) }));
