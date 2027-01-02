@@ -404,7 +404,7 @@ app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
     healthUrl.pathname="/health"; healthUrl.search=""; healthUrl.hash="";
     const healthResponse=await fetchWithRetry(healthUrl.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"}},{attempts:1,timeoutMs:8000});
     const health=await healthResponse.json().catch(()=>({}));
-    if(!healthResponse.ok || health.service!=="azad-ai-web-agent-worker" || health.browser!=="playwright-chromium") throw Error("Worker identity or health check did not match the AZAD Playwright worker.");
+    if(!healthResponse.ok || health.service!=="azad-ai-web-agent-worker" || health.browser!=="playwright-chromium" || health.authenticationConfigured!==true) throw Error("Worker identity, authentication configuration or health check did not match the AZAD Playwright worker.");
     const runUrl=new URL(healthUrl);
     runUrl.pathname="/v1/run";
     const runResponse=await fetchWithRetry(runUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:"https://example.com/",goal:"Verify public page navigation and extract its page title and main headings.",timeoutMs:20000})},{attempts:1,timeoutMs:30000});
