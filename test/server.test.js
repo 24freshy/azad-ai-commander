@@ -221,3 +221,25 @@ test("YouTube Skill execution proxy requires same-origin authenticated access", 
   });
   assert.equal(unauthenticated.status, 401);
 });
+
+test("Gmail inbox endpoint requires authenticated Google session", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/gmail/messages`);
+  assert.equal(response.status, 401);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(JSON.stringify(body).includes("gmail.readonly"), false);
+});
+
+test("Gmail integration is listed without exposing account or token data", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/status`);
+  const body = await response.json();
+  const gmail = body.integrations.find(item => item.id === "gmail");
+  assert.ok(gmail);
+  assert.equal(gmail.name, "Gmail (Read-only Inbox)");
+  assert.ok(gmail.required.includes("GOOGLE_CLIENT_ID"));
+  assert.equal("accessToken" in gmail, false);
+});

@@ -24,6 +24,7 @@ const integrations = [
   { id: "youtube", name: "YouTube Data API", provider: "Google", required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"], docs: "https://console.cloud.google.com/apis/library/youtube.googleapis.com" },
   { id: "youtube_analytics", name: "YouTube Analytics API", provider: "Google", required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"], docs: "https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com" },
   { id: "search_console", name: "Google Search Console", provider: "Google", required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"], docs: "https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" },
+  { id: "gmail", name: "Gmail (Read-only Inbox)", provider: "Google", required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"], docs: "https://console.cloud.google.com/apis/library/gmail.googleapis.com" },
   { id: "meta", name: "Facebook / Instagram Graph API", provider: "Meta", required: ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"], docs: "https://developers.facebook.com/apps/" },
   { id: "gemini", name: "Gemini AI", provider: "Google AI", required: ["GEMINI_API_KEY"], docs: "https://aistudio.google.com/app/apikey" },
   { id: "groq", name: "Groq AI", provider: "Groq", required: ["GROQ_API_KEY"], docs: "https://console.groq.com/keys" },
@@ -51,7 +52,7 @@ const YOUTUBE_SKILL_TOOLS = ["hookscore", "scriptcheck", "title", "sourcekit", "
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(secretValue(key)));
   const googleScopes = String(googleTokens?.scope || "").split(/\s+/).filter(Boolean);
-  const googleScopeByIntegration = { youtube: "https://www.googleapis.com/auth/youtube.readonly", youtube_analytics: "https://www.googleapis.com/auth/yt-analytics.readonly", search_console: "https://www.googleapis.com/auth/webmasters.readonly" };
+  const googleScopeByIntegration = { youtube: "https://www.googleapis.com/auth/youtube.readonly", youtube_analytics: "https://www.googleapis.com/auth/yt-analytics.readonly", search_console: "https://www.googleapis.com/auth/webmasters.readonly", gmail: "https://www.googleapis.com/auth/gmail.readonly" };
   const verified = item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED)
     : Object.hasOwn(googleScopeByIntegration, item.id) ? Boolean(googleAccount && googleTokens && googleScopes.includes(googleScopeByIntegration[item.id]))
     : item.id === "youtube_skill_pack" ? Boolean(runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED)
@@ -66,7 +67,8 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
-  "https://www.googleapis.com/auth/webmasters.readonly"
+  "https://www.googleapis.com/auth/webmasters.readonly",
+  "https://www.googleapis.com/auth/gmail.readonly"
 ];
 let googleAccount = null;
 let googleTokens = null;
@@ -166,7 +168,7 @@ function vaultStatus() {
 }
 function googleAccountStatus() {
   const vault = vaultStatus();
-  return { configured: googleConfigReady(), connected: Boolean(googleAccount), connectedAt: googleAccount?.connectedAt || null, account: googleAccount ? { email: googleAccount.email, channelTitle: googleAccount.channelTitle, channelId: googleAccount.channelId } : null, storage: vault.storage, vault };
+  return { configured: googleConfigReady(), connected: Boolean(googleAccount), gmailReadOnly: String(googleTokens?.scope || "").split(/\s+/).includes("https://www.googleapis.com/auth/gmail.readonly"), connectedAt: googleAccount?.connectedAt || null, account: googleAccount ? { email: googleAccount.email, channelTitle: googleAccount.channelTitle, channelId: googleAccount.channelId } : null, storage: vault.storage, vault };
 }
 function isSameOriginRequest(req) {
   const origin = req.get("origin");
@@ -217,8 +219,8 @@ app.get("/auth/google/callback", async (req, res) => {
     res.append("Set-Cookie", "azad_commander_session=" + googleSessionId + "." + sessionSignature(googleSessionId) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000");
     res.redirect("/?google=connected");
   } catch (error) {
-    googleTokens = null;
-    googleAccount = null;
+    console.error("Google OAuth callback failed:", error.message);
+    // Preserve any previously authorized Google session if the user declines the new Gmail scope.
     res.redirect("/?google=error");
   }
 });
@@ -242,6 +244,27 @@ app.post("/api/account/google/disconnect", async (req, res) => {
   googleSessionId = null;
   res.append("Set-Cookie", "azad_commander_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
   res.json({ ok: true, ...googleAccountStatus() });
+});
+app.get("/api/gmail/messages", requireGoogleSession, async (req, res) => {
+  if (!rateLimit("gmail-read", req, 30, 60000)) return res.status(429).json({ ok: false, error: "Gmail request limit reached. Wait one minute." });
+  const query = String(req.query.q || "in:inbox").trim();
+  const maxResults = Math.min(20, Math.max(1, Number.parseInt(req.query.maxResults || "10", 10) || 10));
+  if (query.length > 500) return res.status(400).json({ ok: false, error: "Gmail search query is too long." });
+  try {
+    const granted = String(googleTokens?.scope || "").split(/\s+/);
+    if (!granted.includes("https://www.googleapis.com/auth/gmail.readonly")) return res.status(403).json({ ok: false, error: "Gmail read-only permission is missing. Reconnect Google and approve Gmail access." });
+    const token = await getGoogleAccessToken();
+    const listUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+    listUrl.search = new URLSearchParams({ q: query, maxResults: String(maxResults) }).toString();
+    const listing = await googleFetch(listUrl.toString(), token);
+    const messages = await Promise.all((listing.messages || []).slice(0, maxResults).map(async item => {
+      const url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(item.id) + "?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date";
+      const message = await googleFetch(url, token);
+      const headers = Object.fromEntries((message.payload?.headers || []).map(h => [String(h.name || "").toLowerCase(), String(h.value || "")]));
+      return { id: message.id, threadId: message.threadId, snippet: String(message.snippet || "").slice(0, 500), from: headers.from || "", to: headers.to || "", subject: headers.subject || "(No subject)", date: headers.date || "", unread: (message.labelIds || []).includes("UNREAD") };
+    }));
+    res.json({ ok: true, readOnly: true, query, resultSizeEstimate: listing.resultSizeEstimate || 0, messages });
+  } catch (error) { res.status(502).json({ ok: false, error: error.message }); }
 });
 app.get("/api/analytics/youtube", requireGoogleSession, async (req, res) => {
   const endDate = String(req.query.endDate || new Date().toISOString().slice(0, 10));
