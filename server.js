@@ -928,7 +928,32 @@ async function initializeAgentRuntime(){
  provider_health_audit:async()=>({checkedAt:new Date().toISOString(),...(await runStartupAIProviderCheck()),strategy:secretValue("GEMINI_API_KEY")&&secretValue("GROQ_API_KEY")?"gemini_primary_groq_fallback":secretValue("GEMINI_API_KEY")?"gemini_only":secretValue("GROQ_API_KEY")?"groq_only":"no_provider_configured"}),
  security_audit:async()=>({checkedAt:new Date().toISOString(),checks:{encryptedVault:{configured:vaultConfigured(),operational:vaultOperational,encryptionKeyConfigured:Boolean(process.env.TOKEN_ENCRYPTION_KEY)},googleOAuth:{configured:googleConfigReady(),connected:Boolean(googleAccount),refreshTokenAvailable:Boolean(googleTokens?.refreshToken),grantedScopes:googleTokens?.scope?String(googleTokens.scope).split(/\s+/).filter(Boolean):[]},aiProviders:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),providerTested:Boolean(runtimeSecrets.AI_PROVIDER_TESTED)},integrationSecrets:{metaAppIdConfigured:Boolean(secretValue("META_APP_ID")),metaAppSecretConfigured:Boolean(secretValue("META_APP_SECRET")),apifyConfigured:Boolean(secretValue("APIFY_API_TOKEN"))}},exposedSecrets:false,notes:["Credential values are never included in this report.","OAuth account authorization is separate from OAuth client configuration.","External provider app review and publication permissions are not inferred."]})
  }});
- await runtime.initialize();agentRuntime=runtime;agentRuntimeError=null;runtime.start();console.log("Persistent Commander agent registry and task worker initialized.");
+ await runtime.initialize();agentRuntime=runtime;agentRuntimeError=null;
+ // A prior successful setup marker is not sufficient after a process restart.
+ // Re-check worker identity and authenticated Chromium navigation before re-enabling its queue executor.
+ if(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && secretValue("AZAD_WEB_AGENT_WORKER_URL") && secretValue("AZAD_WEB_AGENT_WORKER_TOKEN")){
+  try{
+   const workerBase=secretValue("AZAD_WEB_AGENT_WORKER_URL");
+   const workerToken=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
+   const healthUrl=await validateExternalWorkerUrl(workerBase);
+   healthUrl.pathname="/health";healthUrl.search="";healthUrl.hash="";
+   const healthResponse=await fetchWithRetry(healthUrl.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"}},{attempts:1,timeoutMs:8000});
+   const health=await healthResponse.json().catch(()=>({}));
+   if(!healthResponse.ok||health.service!=="azad-ai-web-agent-worker"||health.browser!=="playwright-chromium"||health.authenticationConfigured!==true) throw Error("Worker health verification failed.");
+   const runUrl=new URL(healthUrl);runUrl.pathname="/v1/run";
+   const runResponse=await fetchWithRetry(runUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+workerToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:"https://example.com/",goal:"Verify public page navigation and extract its page title and main headings.",timeoutMs:20000})},{attempts:1,timeoutMs:30000});
+   const run=await runResponse.json().catch(()=>({}));
+   let resultHost="";try{resultHost=new URL(String(run.result?.url||"")).hostname;}catch{}
+   if(!runResponse.ok||run.ok!==true||resultHost!=="example.com"||typeof run.result?.title!=="string"||!run.result.title.trim()||!Array.isArray(run.result?.headings)) throw Error("Authenticated browser smoke test failed.");
+   await runtime.setWebAgentOperational(true);
+   console.log("AZAD Web Agent startup verification passed; browser task executor activated.");
+  }catch(error){
+   // Fail closed: keep the agent planned if the worker is unreachable or its smoke test fails.
+   await runtime.setWebAgentOperational(false).catch(()=>{});
+   console.warn("AZAD Web Agent remains inactive; startup verification did not pass.");
+  }
+ }
+ runtime.start();console.log("Persistent Commander agent registry and task worker initialized.");
 }
 app.get("/api/commander/schedules",requireGoogleSession,async(req,res)=>{if(!agentRuntime||!googleAccount?.email)return res.status(503).json({ok:false,error:"Persistent scheduler is unavailable."});try{return res.json({ok:true,schedules:await agentRuntime.listSchedulesForOwner(googleAccount.email)});}catch(e){return res.status(503).json({ok:false,error:"Schedule list unavailable."});}});
 app.post("/api/commander/schedules",requireGoogleSession,async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-schedules",req,10,60000))return res.status(429).json({ok:false,error:"Schedule request limit reached."});if(!agentRuntime||!googleAccount?.email)return res.status(503).json({ok:false,error:"Persistent scheduler is unavailable."});try{const schedule=await agentRuntime.createSchedule(googleAccount.email,req.body?.taskType,req.body?.payload||{},req.body?.runAt,req.body?.intervalMinutes??null,req.body?.priority??50);return res.status(201).json({ok:true,schedule});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
