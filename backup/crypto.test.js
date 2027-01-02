@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { decryptBackup } = require("./decrypt");
-const { postgresEnvironment } = require("./run");
+const { postgresEnvironment, verifyUploadedObject } = require("./run");
 
 const key = Buffer.from("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "hex");
 const MAGIC = Buffer.from("AZADBK01");
@@ -65,4 +65,24 @@ test("PostgreSQL URL credentials are passed through libpq environment, not proce
   assert.equal(env.PGSSLMODE, "require");
   assert.equal(env.PGAPPNAME, "azad-backup");
   assert.equal(env.DATABASE_URL, undefined);
+});
+
+test("OCI backup verification requires exact remote size and SHA-256 metadata", () => {
+  const expected = { size: 4096, sha256: "a".repeat(64) };
+  assert.equal(verifyUploadedObject({
+    statusCode: 200,
+    headers: { "content-length": "4096", "x-amz-meta-sha256": expected.sha256 }
+  }, expected), true);
+  assert.throws(() => verifyUploadedObject({
+    statusCode: 200,
+    headers: { "content-length": "4095", "x-amz-meta-sha256": expected.sha256 }
+  }, expected), /size, or SHA-256 metadata/);
+  assert.throws(() => verifyUploadedObject({
+    statusCode: 200,
+    headers: { "content-length": "4096", "x-amz-meta-sha256": "b".repeat(64) }
+  }, expected), /size, or SHA-256 metadata/);
+  assert.throws(() => verifyUploadedObject({
+    statusCode: 404,
+    headers: { "content-length": "4096", "x-amz-meta-sha256": expected.sha256 }
+  }, expected), /size, or SHA-256 metadata/);
 });
