@@ -316,3 +316,16 @@ test("browser and schedule management endpoints require Google authentication",a
   const response=await fetch(base+path,options);assert.equal(response.status,401,path);
  }
 });
+
+test("Commander re-verifies a previously configured browser worker after restart before activating its agent", () => {
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../server"), "utf8");
+  const startup = source.slice(source.indexOf("async function initializeAgentRuntime"));
+  assert.match(startup, /runtimeSecrets\\.AZAD_WEB_AGENT_WORKER_TESTED/);
+  assert.match(startup, /health\\.service!==\"azad-ai-web-agent-worker\"/);
+  assert.match(startup, /Authorization:\\"Bearer \\"\\+workerToken/);
+  assert.match(startup, /pathname=\"\\/v1\\/run\"/);
+  assert.match(startup, /await runtime\\.setWebAgentOperational\\(true\\)/);
+  assert.match(startup, /await runtime\\.setWebAgentOperational\\(false\\)/);
+  assert.ok(startup.indexOf("setWebAgentOperational(true)") < startup.indexOf("runtime.start()"));
+});
