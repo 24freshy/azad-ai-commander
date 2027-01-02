@@ -165,3 +165,72 @@ button{border-radius:9px}
  .quick-prompts{justify-content:flex-start!important;overflow-x:auto!important;flex-wrap:nowrap!important;padding-bottom:4px}
  .quick-prompts button{white-space:nowrap;flex:0 0 auto}
 }
+
+/* ChatGPT-style full workspace navigation and conversation shell */
+:root{--chat-side:#f0eee9;--chat-bg:#fbfaf8;--chat-border:#e4e0d8;--chat-ink:#292824;--chat-muted:#77736b;--chat-accent:#b86b45}
+body{background:var(--chat-bg)!important;color:var(--chat-ink)!important}
+.sidebar{width:264px!important;background:var(--chat-side)!important;border-right:1px solid var(--chat-border)!important;padding:18px 12px 12px!important;display:flex!important;flex-direction:column!important;gap:14px!important;transition:width .2s ease,transform .2s ease!important}
+.sidebar-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 5px}
+.brand{margin:0!important;min-width:0}
+.brand-logo{width:170px!important;max-width:100%!important}
+.menu-toggle{display:inline-flex!important;align-items:center;justify-content:center;min-width:34px;height:34px;padding:6px!important;margin:0!important;background:transparent!important;border:1px solid transparent!important;color:#716c63!important;border-radius:8px!important;font-size:15px!important}
+.menu-toggle:hover{background:#e6e2da!important}
+.sidebar-actions{display:grid;gap:8px;padding:0 3px}
+.new-chat-button{display:flex!important;align-items:center;gap:10px;width:100%;min-height:42px;text-align:left;background:#fff!important;color:#34312c!important;border:1px solid #e2ded6!important;border-radius:10px!important;padding:9px 12px!important;font-size:13px!important;font-weight:650!important}
+.new-chat-button span{font-size:19px;font-weight:400;color:#8a5b43}
+.sidebar-search-wrap{display:flex;align-items:center;gap:9px;padding:0 11px;height:38px;background:#e8e5de;border:1px solid #e0dcd4;border-radius:9px;color:#77736b}
+.sidebar-search-wrap span{font-size:19px}
+.sidebar-search-wrap input{min-width:0;width:100%;border:0!important;outline:0;background:transparent!important;padding:0!important;color:#34312c!important;font-size:12px!important;box-shadow:none!important}
+.sidebar-search-wrap input::placeholder{color:#8c877e}
+.sidebar nav{display:grid!important;gap:17px;overflow-y:auto;min-height:0;padding:0 3px}
+.nav-section{display:grid;gap:3px}
+.nav-section-title{margin:0 0 4px 9px!important;color:#969087!important;font-size:9px!important;font-weight:800;letter-spacing:.13em}
+.sidebar nav button.nav-link{display:flex;align-items:center;gap:11px;width:100%;min-height:37px;margin:0!important;padding:8px 10px!important;border-radius:8px!important;background:transparent!important;color:#5e5a52!important;text-align:left;font-size:12px!important;font-weight:550!important}
+.sidebar nav button.nav-link>span{width:18px;text-align:center;font-size:15px;color:#8a8378}
+.sidebar nav button.nav-link.active,.sidebar nav button.nav-link:hover{background:#e4e0d8!important;color:#282620!important;box-shadow:none!important}
+.sidebar nav button.nav-link.active>span{color:#a45e3e}
+.sidebar-bottom{margin-top:auto;display:grid;gap:12px;padding:10px 3px 0;border-top:1px solid #dfdbd3}
+.sidebar-status{display:flex;align-items:center;gap:8px;padding:0 8px;color:#77736b;font-size:10px}
+.status-dot{width:7px;height:7px;border-radius:50%;background:#79a27b;box-shadow:0 0 0 3px #79a27b22}
+.sidebar-profile{display:flex;align-items:center;gap:9px;padding:8px;border-radius:9px}
+.profile-avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#d9c6b8;color:#594333;font-size:12px;font-weight:800}
+.sidebar-profile b,.sidebar-profile small{display:block}
+.sidebar-profile b{font-size:11px;color:#37332d}
+.sidebar-profile small{margin-top:2px;font-size:9px;color:#8b857c}
+.profile-more{margin-left:auto;color:#8b857c;letter-spacing:2px}
+main{margin-left:264px!important;max-width:none!important;padding:22px clamp(22px,5vw,70px)!important;min-height:100vh}
+header{max-width:100%!important;border-bottom:1px solid var(--chat-border)!important}
+#health{padding:5px 9px;border:1px solid var(--chat-border);border-radius:20px;background:#fff}
+.view{max-width:900px!important}
+#view-agent .hero{padding-top:clamp(48px,10vh,100px)!important}
+#view-agent .hero h2{font-size:clamp(28px,4vw,40px)!important}
+#agent-output{max-height:56vh!important}
+#agent-form{max-width:850px;margin-left:auto!important;margin-right:auto!important}
+#agent-form:focus-within{border-color:#c8b9aa!important;box-shadow:0 5px 24px rgba(50,42,30,.09)!important}
+#agent-input{color:#292824!important}
+.sidebar-collapsed{width:76px!important;padding-left:10px!important;padding-right:10px!important}
+.sidebar-collapsed .brand-logo{width:38px!important;height:38px!important;object-fit:cover;object-position:left;content:url('/favicon.svg')}
+.sidebar-collapsed .sidebar-actions,.sidebar-collapsed .nav-section-title,.sidebar-collapsed .nav-link:not(.active),.sidebar-collapsed .nav-link{font-size:0!important}
+.sidebar-collapsed .sidebar-actions,.sidebar-collapsed .nav-section-title,.sidebar-collapsed .nav-link:not(.active){display:none!important}
+.sidebar-collapsed #nav .nav-link{justify-content:center;font-size:0!important;padding:10px 4px!important}
+.sidebar-collapsed #nav .nav-link span{font-size:17px}
+.sidebar-collapsed .sidebar-profile>span:not(.profile-avatar),.sidebar-collapsed .sidebar-status span:not(.status-dot){display:none!important}
+.sidebar-collapsed .sidebar-profile{justify-content:center;padding:6px 0}
+.sidebar-collapsed .sidebar-bottom{align-items:center}
+body:has(.sidebar-collapsed) main{margin-left:76px!important}
+@media(max-width:800px){
+ .sidebar{position:fixed!important;inset:0 auto 0 0!important;width:min(290px,86vw)!important;height:100dvh!important;z-index:1000!important;transform:translateX(-105%);padding:15px 12px 12px!important;box-shadow:10px 0 30px rgba(40,35,28,.12)!important;overflow-y:auto!important}
+ .sidebar.menu-open{transform:translateX(0)!important}
+ .sidebar-top{min-height:42px}
+ .brand-logo{width:158px!important}
+ .menu-toggle{display:inline-flex!important}
+ .sidebar nav{display:grid!important;max-height:none!important;overflow-y:auto!important}
+ .sidebar.menu-open nav{display:grid!important}
+ main{margin:0!important;padding:15px 15px 38px!important}
+ body:has(.sidebar-collapsed) main{margin:0!important}
+ .sidebar-collapsed{width:min(290px,86vw)!important}
+ header{padding-bottom:10px!important}
+ #title{font-size:16px!important}
+ #view-agent .hero{padding-top:clamp(32px,8vh,65px)!important}
+}
+@media(min-width:801px){.sidebar{transform:none!important}.menu-toggle{display:inline-flex!important}}
