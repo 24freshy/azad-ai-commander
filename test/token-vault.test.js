@@ -77,3 +77,30 @@ test("browser session updates re-encrypt state and preserve owner isolation", as
   assert.equal(decrypted.state.cookies[0].value,"rotated-cookie");
   assert.equal(await vault.updateBrowserSession("other@example.com",id,{cookies:[]}),null);
 });
+
+test("API keys are returned once, stored as hashes, authenticated and revocable", async () => {
+  const {TokenVault}=require("../lib/token-vault");
+  const crypto=require("node:crypto");
+  const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;
+  let stored,revoked=false;
+  vault.pool={query:async(sql,params)=>{
+    if(sql.includes("INSERT INTO commander_api_keys")){stored={key_id:params[0],owner_id:params[1],name:params[2],key_prefix:params[3],key_hash:params[4],role:params[5]};return {rows:[{key_id:params[0],owner_id:params[1],name:params[2],key_prefix:params[3],role:params[5]}]};}
+    if(sql.startsWith("UPDATE commander_api_keys SET last_used_at"))return {rows:!revoked&&params[0]===stored.key_hash?[{key_id:stored.key_id,owner_id:stored.owner_id,role:stored.role}]:[]};
+    if(sql.startsWith("UPDATE commander_api_keys SET revoked_at")){revoked=true;return {rowCount:params[1]==="owner@example.com"?1:0,rows:[]};}
+    if(sql.startsWith("SELECT key_id,owner_id,name"))return {rows:[]};
+    return {rows:[],rowCount:0};
+  }};
+  const created=await vault.createApiKey("owner@example.com","CI integration","operator");
+  assert.match(created.api_key,/^azad_live_[A-Za-z0-9_-]{43}$/);
+  assert.equal(stored.key_hash,crypto.createHash("sha256").update(created.api_key).digest("hex"));
+  assert.equal(JSON.stringify(stored).includes(created.api_key),false);
+  assert.equal((await vault.authenticateApiKey(created.api_key)).owner_id,"owner@example.com");
+  assert.equal(await vault.authenticateApiKey("invalid"),null);
+  assert.equal(await vault.revokeApiKey("owner@example.com",created.key_id),true);
+  assert.equal(await vault.authenticateApiKey(created.api_key),null);
+});
+test("API key creation rejects invalid owner and role", async()=>{
+ const {TokenVault}=require("../lib/token-vault");const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;vault.pool={query:async()=>({rows:[]})};
+ await assert.rejects(()=>vault.createApiKey("invalid","x","operator"),/owner/);
+ await assert.rejects(()=>vault.createApiKey("owner@example.com","x","admin"),/role/);
+});
