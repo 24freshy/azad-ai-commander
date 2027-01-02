@@ -139,6 +139,7 @@ async function requireApiKey(req,res,next) {
   try {
     const identity=await tokenVault.authenticateApiKey(match[1]);
     if(!identity) return res.status(401).json({ok:false,error:"API key is invalid, expired or revoked."});
+    if(identity.quotaExceeded) return res.status(429).json({ok:false,error:"API key daily request quota exceeded."});
     req.apiKey=identity;
     if(!rateLimit("api-key-"+identity.key_id,req,120,60000)) return res.status(429).json({ok:false,error:"API key rate limit exceeded."});
     next();
@@ -894,7 +895,7 @@ app.get("/v1/tasks/:taskId/events",requireApiKey,async(req,res)=>{try{const even
 app.post("/v1/tasks/:taskId/cancel",requireApiKey,requireApiRole("operator"),async(req,res)=>{try{return res.json({ok:true,task:await agentRuntime.cancelTaskForOwner(req.params.taskId,req.apiKey.owner_id)});}catch(e){return res.status(404).json({ok:false,error:"Task not found or not cancellable."});}});
 app.get("/v1/agents",requireApiKey,async(_req,res)=>{try{return res.json({ok:true,agents:await agentRuntime.listAgents()});}catch(e){return res.status(503).json({ok:false,error:"Agent registry unavailable."});}});
 app.get("/v1/health",requireApiKey,async(_req,res)=>{try{return res.json({ok:true,service:"AZAD AI WEB AGENT",runtime:await agentRuntime.getStatus(),vault:vaultStatus(),timestamp:new Date().toISOString()});}catch(e){return res.status(503).json({ok:false,error:"Runtime health unavailable."});}});
-app.get("/v1/usage",requireApiKey,async(req,res)=>{try{return res.json({ok:true,usage:await agentRuntime.getUsageForOwner(req.apiKey.owner_id)});}catch(e){return res.status(503).json({ok:false,error:"Usage unavailable."});}});
+app.get("/v1/usage",requireApiKey,async(req,res)=>{try{return res.json({ok:true,usage:{...(await agentRuntime.getUsageForOwner(req.apiKey.owner_id)),apiRequestsToday:Number(req.apiKey.daily_request_count)||0,apiDailyLimit:Number(req.apiKey.daily_limit)||1000}});}catch(e){return res.status(503).json({ok:false,error:"Usage unavailable."});}});
 app.get("/v1/sessions",requireApiKey,async(req,res)=>{try{return res.json({ok:true,sessions:await tokenVault.listBrowserSessions(req.apiKey.owner_id)});}catch(e){return res.status(503).json({ok:false,error:"Browser sessions unavailable."});}});
 app.get("/v1/workers",requireApiKey,async(_req,res)=>{const configured=Boolean(secretValue("AZAD_WEB_AGENT_WORKER_URL")&&secretValue("AZAD_WEB_AGENT_WORKER_TOKEN"));return res.json({ok:true,workers:[{id:"azad-web-agent-worker",configured,verified:Boolean(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED),url:secretValue("AZAD_WEB_AGENT_WORKER_URL")||null}]});});
 app.get("/v1/analytics",requireApiKey,async(req,res)=>{try{return res.json({ok:true,analytics:await agentRuntime.getAnalyticsForOwner(req.apiKey.owner_id,req.query.hours)});}catch(e){return res.status(503).json({ok:false,error:"Analytics unavailable."});}});
