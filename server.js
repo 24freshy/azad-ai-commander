@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { TokenVault } = require("./lib/token-vault");
 const { AgentRuntime, validateTaskType } = require("./lib/agent-runtime");
+const { resolveCommanderTask } = require("./lib/command-router");
 const app = express();
 const PORT = process.env.PORT || 8080;
 app.disable("x-powered-by");
@@ -426,6 +427,25 @@ app.post("/api/agent/chat", async (req,res) => {
   if (!agentRateLimit(req)) return res.status(429).json({ok:false,error:"Agent rate limit reached. Wait one minute."});
   const message = String(req.body?.message || "").trim().slice(0,2000);
   if (!message) return res.status(400).json({ok:false,error:"Enter a command for the Agent."});
+  const routedTask = resolveCommanderTask(message);
+  if (routedTask) {
+    if (!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is not ready. The command was not queued."});
+    try {
+      const task = await agentRuntime.enqueue(routedTask.taskType, {
+        trigger: "natural_language_commander",
+        originalCommand: message,
+        requestedAgent: routedTask.agent
+      }, 90);
+      return res.status(202).json({
+        ok:true,
+        provider:"Commander task dispatcher",
+        answer:"आपका आदेश समझ लिया गया। इसे persistent task queue में भेज दिया है।\nकाम: "+task.title+"\nस्थिति: "+task.status+"\nTask ID: "+task.task_id+"\nमैं केवल queue में दर्ज काम को ही queued बताता हूँ; पूरा होने पर वास्तविक परिणाम Tasks में दिखेगा।",
+        task:{task_id:task.task_id,status:task.status,task_type:task.task_type,assigned_agent:task.assigned_agent}
+      });
+    } catch (error) {
+      return res.status(503).json({ok:false,error:"Commander task dispatch failed: "+error.message});
+    }
+  }
   const audit = connectionAudit();
   const intent = message.toLowerCase();
   if (/(setup|verify|audit|connection|कनेक्शन|जाँच|जांच)/i.test(message)) {
