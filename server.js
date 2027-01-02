@@ -133,7 +133,7 @@ function requireGoogleSession(req, res, next) {
 }
 async function requireApiKey(req,res,next) {
   const header=String(req.get("authorization")||"");
-  const match=header.match(/^Bearer\\s+(azad_live_[A-Za-z0-9_-]{43})$/);
+  const match=header.match(/^Bearer\s+(azad_live_[A-Za-z0-9_-]{43})$/);
   if(!match) return res.status(401).json({ok:false,error:"A valid AZAD API key is required."});
   if(!tokenVault||!vaultOperational) return res.status(503).json({ok:false,error:"Encrypted API key storage is unavailable."});
   try {
