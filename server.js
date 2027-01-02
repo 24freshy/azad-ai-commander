@@ -26,6 +26,10 @@ const integrations = [
   { id: "gemini", name: "Gemini AI", provider: "Google AI", required: ["GEMINI_API_KEY"], docs: "https://aistudio.google.com/app/apikey" },
   { id: "groq", name: "Groq AI", provider: "Groq", required: ["GROQ_API_KEY"], docs: "https://console.groq.com/keys" },
   { id: "apify", name: "Apify Actors API", provider: "Apify", required: ["APIFY_API_TOKEN"], docs: "https://console.apify.com/settings/integrations" },
+  { id: "timesfm_worker", name: "TimesFM 2.5 Forecast Worker", provider: "Google Research TimesFM", required: ["TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY"], docs: "https://github.com/google-research/timesfm" },
+  { id: "youtube_skill_pack", name: "YouTube Agent Skill Runner", provider: "YouTube Agent Skill", required: ["YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN"], docs: "https://github.com/utillayer/youtube-agent-skill" },
+  { id: "open_generative_ai", name: "Open Generative AI Media Service", provider: "Open Generative AI", required: ["OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY"], docs: "https://github.com/Anil-matcha/Open-Generative-AI" },
+  { id: "sellbird", name: "Sellbird MCP Bridge", provider: "Sellbird", required: ["SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"], docs: "https://github.com/ethanplusai/sellbird" },
   { id: "moneyprinterturbo", name: "MoneyPrinterTurbo Video Engine", provider: "MoneyPrinterTurbo", required: ["MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY"], docs: "https://github.com/harry0703/MoneyPrinterTurbo" },
   { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
 ];
@@ -34,7 +38,11 @@ const modules = [
   { id: "video", name: "Video Production", status: "missing_worker_connection", description: "MoneyPrinterTurbo and the Cloud Run renderer are not connected; authenticated render-job dispatch and output verification are not available." },
   { id: "seo", name: "SEO Command", status: "partial_search_console_read_only", description: "Search Console properties and query reports are implemented; on-page editing and indexing automation are not implemented." },
   { id: "social", name: "Social Command", status: "missing_meta_integration", description: "Meta OAuth, account connection, composer and publishing automation are not implemented." },
-  { id: "analytics", name: "Analytics", status: "partial_read_only", description: "YouTube Analytics and Search Console read-only reports require Google account authorization." }
+  { id: "analytics", name: "Analytics", status: "partial_read_only", description: "YouTube Analytics and Search Console read-only reports require Google account authorization." },
+  { id: "timesfm", name: "TimesFM Forecasting", status: "missing_worker_connection", description: "TimesFM 2.5 forecasting worker is not connected; no forecast inference is available." },
+  { id: "youtube_skill_runner", name: "YouTube Agent Skill Runner", status: "not_installed", description: "The pinned skill pack is documented but not installed or executable through an isolated runner." },
+  { id: "open_generative_ai", name: "Open Generative AI", status: "missing_worker_connection", description: "The separate media studio has no authenticated service bridge connected." },
+  { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." }
 ];
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(secretValue(key)));
@@ -64,7 +72,7 @@ let vaultError = null;
 let runtimeSecrets = {};
 let agentRuntime = null;
 let agentRuntimeError = null;
-const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN"]);
+const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"]);
 function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
