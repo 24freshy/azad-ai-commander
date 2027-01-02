@@ -1,6 +1,6 @@
 const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,TASK_DEFINITIONS,SCHEDULED_JOBS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
 test("agent registry contains 26 unique agents with explicit permissions and dependencies",()=>{const ids=AGENT_DEFINITIONS.map(x=>x.id);assert.equal(ids.length,26);assert.equal(new Set(ids).size,26);assert.ok(AGENT_DEFINITIONS.every(x=>Array.isArray(x.capabilities)&&Array.isArray(x.permissions)&&Array.isArray(x.dependencies)));assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="active").length,8);assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="planned").length,18);assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="sales_development"&&x.status==="planned"&&x.capabilities.includes("sellbird_prospect_research")));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="azad_web_agent"&&x.status==="planned"&&x.capabilities.includes("azad_web_automation")));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="video_production"&&x.status==="planned"&&x.capabilities.includes("open_generative_ai_media_generation")&&x.capabilities.includes("moneyprinterturbo_video_generation")));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="chief_orchestrator"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="security"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="seo_growth"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="youtube_operations"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="analytics"&&x.status==="active"&&x.capabilities.includes("youtube_analytics_readonly")&&x.capabilities.includes("search_console_readonly")));});
-test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["system_health_audit","integration_audit","provider_health_audit","security_audit","youtube_analytics_report","search_console_report","apify_actor_discovery"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
+test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["azad_web_browser_task","system_health_audit","integration_audit","provider_health_audit","security_audit","youtube_analytics_report","search_console_report","apify_actor_discovery"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
 test("retry delay grows exponentially and is capped",()=>{assert.equal(retryDelayMs(1),1000);assert.equal(retryDelayMs(2),2000);assert.equal(retryDelayMs(20),300000);});
 test("workflow planner validates task types and dependency graphs",()=>{const plan=validateWorkflow([{id:"audit",taskType:"system_health_audit"},{id:"connections",taskType:"integration_audit",dependsOn:["audit"]}]);assert.equal(plan.length,2);assert.deepEqual(plan[1].dependsOn,["audit"]);assert.throws(()=>validateWorkflow([{id:"x",taskType:"system_health_audit",dependsOn:["y"]}]),/unknown or identical/);assert.throws(()=>validateWorkflow([{id:"x",taskType:"system_health_audit",dependsOn:["y"]},{id:"y",taskType:"integration_audit",dependsOn:["x"]}]),/cycles/);assert.throws(()=>validateWorkflow([{id:"x",taskType:"shell_command"}]),/Unsupported task type/);});
 
@@ -25,11 +25,11 @@ test("structured planner treats unsupported requests as non-executable",()=>{
 });
 
 test("task routing resolves only to active agents with declared capabilities and permissions",()=>{
- assert.deepEqual(Object.keys(TASK_DEFINITIONS).sort(),["apify_actor_discovery","integration_audit","provider_health_audit","search_console_report","security_audit","system_health_audit","youtube_analytics_report"]);
+ assert.deepEqual(Object.keys(TASK_DEFINITIONS).sort(),["apify_actor_discovery","azad_web_browser_task","integration_audit","provider_health_audit","search_console_report","security_audit","system_health_audit","youtube_analytics_report"]);
  assert.equal(getTaskDefinition("system_health_audit").agentId,"system_health");
  assert.equal(getTaskDefinition("integration_audit").agentId,"integration_api");
  assert.equal(getTaskDefinition("provider_health_audit").agentId,"system_health");assert.equal(getTaskDefinition("youtube_analytics_report").agentId,"analytics");assert.equal(getTaskDefinition("search_console_report").agentId,"analytics");assert.equal(getTaskDefinition("apify_actor_discovery").agentId,"research");
- for(const [type,definition] of Object.entries(TASK_DEFINITIONS)){
+ for(const [type,definition] of Object.entries(TASK_DEFINITIONS).filter(([type])=>type!=="azad_web_browser_task")){
   const agent=AGENT_DEFINITIONS.find(item=>item.id===definition.agentId);
   assert.ok(agent);assert.equal(agent.status,"active");assert.ok(agent.capabilities.includes(definition.requiredCapability));assert.ok(agent.permissions.includes(definition.requiredPermission));assert.ok((definition.requiredPermissions||[definition.requiredPermission]).every(permission=>agent.permissions.includes(permission)));
  }
@@ -66,3 +66,20 @@ test("running task cancellation requests cooperative abort through its active co
 });
 
 test("startup recovers dead-letter tasks when their executor becomes available",async()=>{const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",handlers:{security_audit:async()=>({ok:true})},logger:{error(){}}});const calls=[];runtime.pool={query:async(sql,params)=>{calls.push({sql,params});return {rowCount:0,rows:[]};}};const result=await runtime.initialize();assert.equal(result.activeAgents,8);const recovery=calls.find(x=>x.sql.includes("Recovered automatically after executor became available."));assert.ok(recovery);assert.deepEqual(recovery.params[0],["security_audit"]);assert.equal(runtime.initialized,true);});
+
+test("browser agent remains planned until worker verification then becomes queue-eligible",async()=>{
+ const {AGENT_DEFINITIONS}=require("../lib/agent-runtime");
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",handlers:{azad_web_browser_task:async()=>({ok:true})}});
+ runtime.pool={query:async(sql,params)=>({rowCount:1,rows:[]})};
+ assert.equal(AGENT_DEFINITIONS.find(a=>a.id==="azad_web_agent").status,"planned");
+ assert.throws(()=>getTaskDefinition("azad_web_browser_task"),/No active agent/);
+ try{
+  const result=await runtime.setWebAgentOperational(true);
+  assert.equal(result.status,"active");
+  assert.equal(getTaskDefinition("azad_web_browser_task").agentId,"azad_web_agent");
+  assert.ok(AGENT_DEFINITIONS.find(a=>a.id==="azad_web_agent").permissions.includes("web:public_read"));
+ }finally{
+  await runtime.setWebAgentOperational(false);
+ }
+ assert.equal(AGENT_DEFINITIONS.find(a=>a.id==="azad_web_agent").status,"planned");
+});
