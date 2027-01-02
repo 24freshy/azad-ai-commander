@@ -22,6 +22,6 @@ Task results, retry state and execution history use the existing Commander queue
 
 - Public HTTPS read-only browsing only; no login automation, CAPTCHA/MFA bypass, form submission, publishing, messaging, purchases or account changes.
 - The worker URL and bearer token must be stored in the Commander's encrypted Connections vault; never commit secrets.
-- Keep the worker private where possible. Add network-level egress restrictions as defense in depth; application-level DNS checks alone are not a complete network security boundary.
+- Browser HTTPS traffic is forced through a local CONNECT proxy. The proxy resolves each hostname, rejects non-public IPv4 answers, and connects to the selected numeric IP so the browser cannot perform a second DNS lookup (DNS-rebinding/TOCTOU mitigation). IPv6 and non-443 ports are intentionally rejected in this initial policy. Keep the worker private where possible and add provider-level egress restrictions as defense in depth.
 - This first integration does not yet provide persistent authenticated browser profiles, a separate public API gateway, a full multi-agent workflow engine or production deployment verification.
 - A free hosting plan may sleep and is not a 24/7 guarantee.
