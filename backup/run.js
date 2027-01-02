@@ -65,17 +65,19 @@ function signingKey(secret, date, region) {
   return crypto.createHmac("sha256", kService).update("aws4_request").digest();
 }
 
-function requestObject({ method, bucket, key, region, namespace, accessKey, secretKey, body, contentHash }) {
+function requestObject({ method, bucket, key, region, namespace, accessKey, secretKey, body, contentHash, metadataSha256 }) {
   return new Promise((resolve, reject) => {
     const host = namespace + ".compat.objectstorage." + region + ".oraclecloud.com";
     const encodedPath = "/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const date = amzDate.slice(0, 8);
+    const metadataHeader = metadataSha256 ? "x-amz-meta-sha256:" + metadataSha256 + "\n" : "";
     const canonicalHeaders = "host:" + host + "\n" +
       "x-amz-content-sha256:" + contentHash + "\n" +
-      "x-amz-date:" + amzDate + "\n";
-    const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+      "x-amz-date:" + amzDate + "\n" + metadataHeader;
+    const signedHeaders = "host;x-amz-content-sha256;x-amz-date" +
+      (metadataSha256 ? ";x-amz-meta-sha256" : "");
     const canonicalRequest = [method, encodedPath, "", canonicalHeaders, signedHeaders, contentHash].join("\n");
     const scope = date + "/" + region + "/s3/aws4_request";
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope,
@@ -89,6 +91,7 @@ function requestObject({ method, bucket, key, region, namespace, accessKey, secr
       headers: {
         Host: host, Authorization: authorization,
         "x-amz-date": amzDate, "x-amz-content-sha256": contentHash,
+        ...(metadataSha256 ? { "x-amz-meta-sha256": metadataSha256 } : {}),
         ...(body ? { "Content-Length": String(fs.statSync(body.path).size), "Content-Type": "application/octet-stream" } : {})
       },
       timeout: 120000
@@ -96,7 +99,7 @@ function requestObject({ method, bucket, key, region, namespace, accessKey, secr
       let response = "";
       res.setEncoding("utf8");
       res.on("data", (chunk) => { response += chunk.slice(0, 2048); });
-      res.on("end", () => resolve({ statusCode: res.statusCode, response }));
+      res.on("end", () => resolve({ statusCode: res.statusCode, response, headers: res.headers }));
     });
     req.on("timeout", () => req.destroy(new Error("Oracle Object Storage request timed out.")));
     req.on("error", reject);
@@ -164,7 +167,7 @@ async function runBackup() {
     const payloadHash = await sha256File(tempFile);
     const uploaded = await requestObject({
       method: "PUT", bucket, key: objectKey, region, namespace, accessKey, secretKey,
-      body: { path: tempFile }, contentHash: payloadHash
+      body: { path: tempFile }, contentHash: payloadHash, metadataSha256: payloadHash
     });
     if (uploaded.statusCode < 200 || uploaded.statusCode >= 300) {
       throw new Error("Oracle Object Storage upload failed with HTTP " + uploaded.statusCode + ".");
@@ -173,7 +176,11 @@ async function runBackup() {
       method: "HEAD", bucket, key: objectKey, region, namespace, accessKey, secretKey,
       body: null, contentHash: EMPTY_SHA256
     });
-    if (verified.statusCode !== 200) throw new Error("Backup upload verification failed with HTTP " + verified.statusCode + ".");
+    const remoteBytes = Number(verified.headers && verified.headers["content-length"]);
+    const remoteSha256 = verified.headers && verified.headers["x-amz-meta-sha256"];
+    if (verified.statusCode !== 200 || !Number.isSafeInteger(remoteBytes) || remoteBytes !== size || remoteSha256 !== payloadHash) {
+      throw new Error("Backup upload verification failed: remote object status, size, or SHA-256 metadata did not match the uploaded artifact.");
+    }
     console.log(JSON.stringify({
       ok: true, objectKey, encryptedBytes: size, sha256: payloadHash,
       encryption: "AES-256-GCM", uploadVerified: true, createdAt: now.toISOString()
