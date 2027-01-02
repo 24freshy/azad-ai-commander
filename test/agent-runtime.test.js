@@ -153,3 +153,19 @@ test("workflow status aggregates persisted step states and rejects unknown IDs",
  assert.deepEqual(workflow.tasks.map(x=>x.step_id),["health","integrations"]);
  await assert.rejects(()=>runtime.getWorkflow("bad"),/valid workflow ID/);
 });
+
+test("analytics aggregates persisted task and agent metrics with bounded windows",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;
+ const calls=[];
+ runtime.pool={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("FROM commander_tasks WHERE created_at"))return {rows:[{status:"completed",count:3,avg_duration_ms:"1200",attempts:3},{status:"failed",count:1,avg_duration_ms:"0",attempts:2}]};if(sql.includes("FROM commander_agents GROUP BY"))return {rows:[{status:"active",health_status:"healthy",count:2},{status:"planned",health_status:"unknown",count:24}]};return {rows:[{task_id:"task-1",status:"completed"}]};}};
+ const data=await runtime.getAnalytics(9999);
+ assert.equal(data.windowHours,720);
+ assert.equal(data.tasks.total,4);
+ assert.equal(data.tasks.byStatus.completed,3);
+ assert.equal(data.tasks.attempts,5);
+ assert.equal(data.tasks.averageDurationMs,1200);
+ assert.equal(data.agents.total,26);
+ assert.equal(data.agents.health.healthy,2);
+ assert.equal(data.recent.length,1);
+ assert.deepEqual(calls[0].params,[720]);
+});
