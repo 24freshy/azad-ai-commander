@@ -1,0 +1,20 @@
+# Oracle Cloud Ubuntu 22.04/24.04 instance bootstrap.
+# Apply as cloud-init user data when creating the VM.
+# This installs Docker only; it does not create cloud resources or open public ports.
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - git
+  - ufw
+  - ca-certificates
+  - curl
+  - unattended-upgrades
+runcmd:
+  - [systemctl, enable, --now, docker]
+  - [systemctl, enable, --now, unattended-upgrades]
+  - [ufw, default, deny, incoming]
+  - [ufw, default, allow, outgoing]
+  - [ufw, allow, OpenSSH]
+  - [ufw, --force, enable]
