@@ -324,7 +324,7 @@ test("Commander re-verifies a previously configured browser worker after restart
   assert.match(startup, /runtimeSecrets\\.AZAD_WEB_AGENT_WORKER_TESTED/);
   assert.match(startup, /health\\.service!==\"azad-ai-web-agent-worker\"/);
   assert.match(startup, /Authorization:.*workerToken/);
-  assert.match(startup, /pathname=\"\\/v1\\/run\"/);
+  assert.ok(startup.includes('pathname="/v1/run"'));
   assert.match(startup, /await runtime\\.setWebAgentOperational\\(true\\)/);
   assert.match(startup, /await runtime\\.setWebAgentOperational\\(false\\)/);
   assert.ok(startup.indexOf("setWebAgentOperational(true)") < startup.indexOf("runtime.start()"));
