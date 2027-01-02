@@ -9,3 +9,9 @@ test("Groq reasoning model receives enough completion tokens and suppresses reas
  assert.match(source,/max_completion_tokens:1200,include_reasoning:false/);
  assert.doesNotMatch(source,/max_tokens:(20|700)/);
 });
+
+test("external project integrations expose secure setup requirements without claiming operational status",()=>{
+ for(const key of ["TIMESFM_WORKER_URL","TIMESFM_WORKER_API_KEY","YOUTUBE_SKILL_RUNNER_URL","YOUTUBE_SKILL_RUNNER_TOKEN","OPEN_GENERATIVE_AI_BASE_URL","OPEN_GENERATIVE_AI_API_KEY","SELLBIRD_MCP_BRIDGE_URL","SELLBIRD_AGENT_TOKEN","MONEYPRINTERTURBO_BASE_URL","MONEYPRINTERTURBO_API_KEY"]) assert.match(source,new RegExp(key));
+ assert.match(source,/not_installed/);
+ assert.match(source,/missing_mcp_bridge/);
+});
