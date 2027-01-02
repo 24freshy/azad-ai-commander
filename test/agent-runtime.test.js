@@ -206,4 +206,4 @@ test("recordTaskEvent validates required fields and persists structured details"
  await assert.rejects(()=>runtime.recordTaskEvent("","queued"),/Valid task ID/);
 });
 
-test("event details redact credentials and bound nested payloads",()=>{const safe=sanitizeEventDetails({access_token:"secret-value",nested:{password:"pw",message:"Authorization: Bearer abc123 api_key=xyz"},items:Array.from({length:60},(_,i)=>i)});assert.equal(safe.access_token,"[REDACTED]");assert.equal(safe.nested.password,"[REDACTED]");assert.match(safe.nested.message,/Bearer \\[REDACTED\\]/);assert.match(safe.nested.message,/api_key=\\[REDACTED\\]/);assert.equal(safe.items.length,50);});
+test("event details redact credentials and bound nested payloads",()=>{const safe=sanitizeEventDetails({access_token:"secret-value",nested:{password:"pw",message:"Authorization: Bearer abc123 api_key=xyz"},items:Array.from({length:60},(_,i)=>i)});assert.equal(safe.access_token,"[REDACTED]");assert.equal(safe.nested.password,"[REDACTED]");assert.match(safe.nested.message,/Bearer \[REDACTED\]/);assert.match(safe.nested.message,/api_key=\[REDACTED\]/);assert.equal(safe.items.length,50);});
