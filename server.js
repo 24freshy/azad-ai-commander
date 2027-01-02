@@ -458,7 +458,7 @@ app.post("/api/agent/chat", async (req,res) => {
     try {
       const workflowId = crypto.randomUUID();
       const tasks = await agentRuntime.enqueueWorkflow(workflow, {workflowId, originalCommand:message});
-      return res.status(202).json({ok:true,provider:"Commander workflow planner",answer:"आपका पूरा सिस्टम audit दो coordinated tasks में बाँटकर persistent queue में भेज दिया है। Integration audit, health audit पूरा होने के बाद चलेगा।",workflow:{workflowId,tasks}});
+      return res.status(202).json({ok:true,provider:"Commander workflow planner",answer:"आपका पूरा सिस्टम audit तीन coordinated tasks में persistent queue में भेज दिया है। Provider audit parallel चलेगा और integration audit, system health audit पूरा होने के बाद चलेगा।",workflow:{workflowId,tasks}});
     } catch (error) {
       return res.status(503).json({ok:false,error:"Commander workflow dispatch failed: "+error.message});
     }
@@ -597,14 +597,30 @@ app.post("/api/agent/chat", async (req,res) => {
 
 
 async function runStartupAIProviderCheck(){
- if(!vaultOperational||!tokenVault)return {tested:false};
- const errors=[];
- for(const provider of ["gemini","groq"]){const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY",apiKey=secretValue(key);if(!apiKey)continue;
- try{let response,data;if(provider==="gemini"){response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.candidates?.[0]?.content?.parts?.length)throw Error(data.error?.message||"Gemini test failed.");}
- else{response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_completion_tokens:256,include_reasoning:false,temperature:0})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.choices?.[0]?.message?.content)throw Error(data.error?.message||"Groq test failed.");}
- await tokenVault.saveSecret("AI_PROVIDER_TESTED",provider);runtimeSecrets.AI_PROVIDER_TESTED=provider;return {tested:true,provider};
- }catch(e){errors.push(provider+": "+e.message);}}
- await tokenVault.saveSecret("AI_PROVIDER_TESTED","").catch(()=>{});runtimeSecrets.AI_PROVIDER_TESTED="";return {tested:false,error:errors.join(" · ")||"No AI provider credentials configured."};
+ if(!vaultOperational||!tokenVault)return {tested:false,providers:{}};
+ const providers={};
+ for(const provider of ["gemini","groq"]){
+  const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY",apiKey=secretValue(key);
+  if(!apiKey){providers[provider]={configured:false,tested:false,healthy:false};continue;}
+  try{
+   let response,data;
+   if(provider==="gemini"){
+    response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20}})},{attempts:2,timeoutMs:12000});
+    data=await response.json().catch(()=>({}));
+    if(!response.ok||!data.candidates?.[0]?.content?.parts?.length)throw Error(data.error?.message||"Gemini test failed.");
+   }else{
+    response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_completion_tokens:256,include_reasoning:false,temperature:0})},{attempts:2,timeoutMs:12000});
+    data=await response.json().catch(()=>({}));
+    if(!response.ok||!data.choices?.[0]?.message?.content)throw Error(data.error?.message||"Groq test failed.");
+   }
+   providers[provider]={configured:true,tested:true,healthy:true};
+  }catch(e){providers[provider]={configured:true,tested:true,healthy:false,error:String(e.message||e).slice(0,300)};}
+ }
+ const healthy=Object.entries(providers).filter(([,v])=>v.healthy).map(([name])=>name);
+ const selected=healthy.includes("gemini")?"gemini":healthy[0]||"";
+ await tokenVault.saveSecret("AI_PROVIDER_TESTED",selected);
+ runtimeSecrets.AI_PROVIDER_TESTED=selected;
+ return {tested:healthy.length>0,provider:selected||null,providers,error:healthy.length?null:"No configured AI provider passed its live API test."};
 }
 async function initializeAgentRuntime(){
  if(!vaultOperational||!process.env.DATABASE_URL)return;
