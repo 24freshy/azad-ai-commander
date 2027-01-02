@@ -88,6 +88,21 @@ curl "$AZAD_API_BASE/usage" \
   -H "Authorization: Bearer $AZAD_API_KEY"
 ```
 
+## Oracle Cloud Object Storage (backup destination)
+
+The Commander integration registry supports an OCI Object Storage destination for encrypted database backups. This connection is separate from the Render PostgreSQL connection. Configure it only after creating a private bucket in your Oracle Cloud tenancy.
+
+Required Commander integration settings (store through the authenticated encrypted integration setup; never commit these values or paste credentials into chat):
+
+- `OCI_OBJECT_STORAGE_NAMESPACE`: Object Storage namespace for the tenancy.
+- `OCI_OBJECT_STORAGE_BUCKET`: private bucket name dedicated to Commander backups.
+- `OCI_OBJECT_STORAGE_REGION`: OCI region identifier for that bucket (for example, the region shown in the OCI Console).
+- `OCI_OBJECT_STORAGE_ACCESS_KEY` and `OCI_OBJECT_STORAGE_SECRET_KEY`: S3-compatible Customer Secret Key pair created for a dedicated least-privilege OCI user.
+
+Use a dedicated OCI user/group policy scoped to the backup bucket only. Do not make the bucket public and do not grant tenancy-wide administration permissions. Keep object versioning/retention enabled where available.
+
+**Important:** registering this integration does not itself upload a backup. The backup writer, scheduled export, retention cleanup and restore verification must be implemented and tested separately before the database is considered protected. No OCI credentials or bucket have been provisioned by this code change.
+
 ## Security and availability
 
 - HTTPS is required for browser target URLs.
