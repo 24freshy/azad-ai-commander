@@ -116,18 +116,20 @@ async function runBackup() {
   });
 
   let stderr = "";
+  const childEnv = { ...process.env };
+  delete childEnv.PGPASSWORD;
   const child = spawn("pg_dump", ["--format=custom", "--no-owner", "--no-acl", "--dbname", databaseUrl, "--file=-"], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PGPASSWORD: undefined }
+    stdio: ["ignore", "pipe", "pipe"], env: childEnv
+  });
+  const childExit = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
   });
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-4000); });
   try {
     await pipeline(child.stdout, encryptor, output);
-    const exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", resolve);
-    });
+    const exitCode = await childExit;
     if (exitCode !== 0) throw new Error("pg_dump failed (" + exitCode + "): " + stderr);
     const size = fs.statSync(tempFile).size;
     if (size <= MAGIC.length + 12 + 16) throw new Error("Encrypted dump is unexpectedly empty.");
