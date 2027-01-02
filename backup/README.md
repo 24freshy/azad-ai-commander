@@ -18,7 +18,7 @@ Generate an encryption key with `openssl rand -hex 32`. Store it as a secret in 
 
 ## Run
 
-Build from the repository root with `docker build -f backup/Dockerfile -t azad-commander-backup .`, then run the container with the required environment variables. A successful run uploads a dated `.dump.aes` object and verifies it with a signed HEAD request.
+Build from the repository root with `docker build -f backup/Dockerfile -t azad-commander-backup .`, then run the container with the required environment variables. A successful run uploads a dated `.dump.aes` object with its SHA-256 digest in signed object metadata, then performs a signed HEAD request. The run is accepted only when the remote HTTP status is 200, the remote content length exactly matches the local encrypted artifact, and the returned SHA-256 metadata exactly matches the locally calculated digest. A missing header or any mismatch fails the run.
 
 ## Restore
 
