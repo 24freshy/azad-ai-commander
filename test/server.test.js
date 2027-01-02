@@ -176,3 +176,31 @@ test("AI setup client automatically tests after saving and preserves actionable 
   assert.match(source, /await setupTestAI\(\)/);
   assert.match(source, /AI connection test असफल/);
 });
+
+test("YouTube Skill runner verification requires a same-origin authenticated Commander session", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const blockedOrigin = await fetch(base + "/api/integrations/youtube-skill/test", { method: "POST" });
+  assert.equal(blockedOrigin.status, 403);
+  const unauthenticated = await fetch(base + "/api/integrations/youtube-skill/test", {
+    method: "POST",
+    headers: { Origin: "https://127.0.0.1:" + server.address().port, "Content-Type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(unauthenticated.status, 401);
+  const body = await unauthenticated.json();
+  assert.equal(body.ok, false);
+  assert.equal(JSON.stringify(body).includes("YOUTUBE_SKILL_RUNNER_TOKEN"), false);
+});
+
+test("YouTube Skill module remains unavailable until the pinned runner is verified", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/modules`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const module = body.modules.find(item => item.id === "youtube_skill_runner");
+  assert.ok(module);
+  assert.equal(module.status, "not_installed");
+});
