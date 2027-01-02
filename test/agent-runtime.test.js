@@ -107,3 +107,22 @@ test("agent health updates are validated, timestamped and persisted without mark
  await assert.rejects(()=>runtime.updateAgentHealth("web_research","operational"),/Invalid agent health status/);
  await assert.rejects(()=>runtime.updateAgentHealth("missing","degraded"),/Agent not found/);
 });
+
+test("worker runtime supports bounded concurrent task claims",async()=>{
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",maxConcurrency:2,logger:{error(){}}});
+ runtime.initialized=true;runtime.running=true;
+ let claims=0,activeClaims=0,maxActive=0;
+ runtime.claim=async()=>{claims++;activeClaims++;maxActive=Math.max(maxActive,activeClaims);await Promise.resolve();activeClaims--;return null;};
+ await Promise.all([runtime.processOne(),runtime.processOne(),runtime.processOne()]);
+ assert.equal(runtime.maxConcurrency,2);
+ assert.equal(claims,2);
+ assert.equal(maxActive,2);
+ assert.equal(runtime.activeExecutions,0);
+ runtime.running=false;
+});
+test("worker concurrency is capped to a safe range",()=>{
+ const low=new AgentRuntime({connectionString:"postgres://localhost/test",maxConcurrency:0});
+ const high=new AgentRuntime({connectionString:"postgres://localhost/test",maxConcurrency:99});
+ assert.equal(low.maxConcurrency,2);
+ assert.equal(high.maxConcurrency,4);
+});
