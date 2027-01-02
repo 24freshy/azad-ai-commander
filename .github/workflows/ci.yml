@@ -64,6 +64,6 @@ jobs:
             sleep 1
           done
           python -c 'import json; d=json.load(open("/tmp/web-agent-health.json")); assert d["ok"] is True and d["service"] == "azad-ai-web-agent-worker" and d["browser"] == "playwright-chromium" and d["authenticationConfigured"] is True'
-          code=$(curl --max-time 70 -sS -o /tmp/web-agent-result.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"url":"https://example.com","goal":"Extract the page title and headings"}' http://127.0.0.1:8090/v1/run) || { docker logs azad-web-agent-ci; exit 1; }
+          code=$(curl --max-time 70 -sS -o /tmp/web-agent-result.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"url":"https://example.com","goal":"Extract the page title and headings","sessionState":{"cookies":[{"name":"azad-ci-session","value":"persist-me","domain":"example.com","path":"/","expires":-1,"httpOnly":false,"secure":true,"sameSite":"Lax"}],"origins":[]},"persistSession":true}' http://127.0.0.1:8090/v1/run) || { docker logs azad-web-agent-ci; exit 1; }
           if [ "$code" != "200" ]; then cat /tmp/web-agent-result.json; docker logs azad-web-agent-ci; exit 1; fi
-          python -c 'import json; d=json.load(open("/tmp/web-agent-result.json")); assert d["ok"] is True and d["status"] == "completed" and "Example Domain" in d["result"]["title"]'
+          python -c 'import json; d=json.load(open("/tmp/web-agent-result.json")); assert d["ok"] is True and d["status"] == "completed" and "Example Domain" in d["result"]["title"] and any(c["name"] == "azad-ci-session" and c["value"] == "persist-me" for c in d["sessionState"]["cookies"])'
