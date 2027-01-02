@@ -476,6 +476,38 @@ app.post("/api/integrations/youtube-skill/test", async (req, res) => {
   } finally { youtubeSkillTestInFlight = null; }
 });
 
+app.post("/api/integrations/youtube-skill/run", async (req, res) => {
+  if (!isSameOriginRequest(req)) return res.status(403).json({ ok: false, error: "Same-origin request required." });
+  if (!hasGoogleSession(req)) return res.status(401).json({ ok: false, error: "Authenticated Commander session required." });
+  if (!rateLimit("youtube-skill-run", req, 30, 60000)) return res.status(429).json({ ok: false, error: "YouTube Skill runner rate limit reached." });
+  if (!vaultOperational || !tokenVault) return res.status(503).json({ ok: false, error: "Encrypted PostgreSQL vault is not operational." });
+  const allowedTools = ["hookscore", "scriptcheck", "title", "sourcekit", "deadair", "chapters", "retention", "shorts", "swipe"];
+  if (!req.body || !allowedTools.includes(req.body.tool) || !req.body.input || typeof req.body.input !== "object" || Array.isArray(req.body.input)) {
+    return res.status(400).json({ ok: false, error: "A supported YouTube Skill tool and input object are required." });
+  }
+  if (!runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED) return res.status(409).json({ ok: false, error: "Runner has not passed authenticated verification." });
+  const base = secretValue("YOUTUBE_SKILL_RUNNER_URL");
+  const token = secretValue("YOUTUBE_SKILL_RUNNER_TOKEN");
+  if (!base || !token) return res.status(409).json({ ok: false, error: "Runner credentials are not configured." });
+  try {
+    const url = await validateExternalWorkerUrl(base);
+    url.pathname = "/v1/run";
+    url.search = "";
+    url.hash = "";
+    const response = await fetch(url.toString(), {
+      method: "POST",
+      redirect: "error",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ tool: req.body.tool, input: req.body.input }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const result = await response.json().catch(() => ({ ok: false, error: "Runner returned invalid JSON." }));
+    return res.status(response.status).json(result);
+  } catch (error) {
+    return res.status(502).json({ ok: false, error: error.name === "TimeoutError" ? "Runner execution timed out." : "Runner request failed." });
+  }
+});
+
 let apifyTestInFlight=null;
 app.post("/api/integrations/apify/test",async(req,res)=>{
   if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});
