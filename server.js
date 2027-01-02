@@ -62,7 +62,8 @@ function integrationStatus(item) {
     : item.id === "azad_web_agent_worker" ? Boolean(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && AGENT_DEFINITIONS.find(agent => agent.id === "azad_web_agent")?.status === "active")
     : item.id === "gemini" ? runtimeSecrets.AI_PROVIDER_TESTED === "gemini"
     : item.id === "groq" ? runtimeSecrets.AI_PROVIDER_TESTED === "groq"
-    : item.id === "secure_vault" ? Boolean(vaultOperational) : false;
+    : item.id === "secure_vault" ? Boolean(vaultOperational)
+    : item.id === "oracle_object_storage" ? Boolean(runtimeSecrets.OCI_OBJECT_STORAGE_TESTED) : false;
   return { id: item.id, name: item.name, provider: item.provider, status: verified ? "verified" : configured ? "credentials_present" : "needs_credentials", verified, required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
 }
 
@@ -390,7 +391,8 @@ app.post("/api/setup/secret", async (req,res) => {
   const key=String(req.body?.key||""); const value=String(req.body?.value||"").trim();
   if(!ALLOWED_SETUP_SECRETS.has(key)) return res.status(400).json({ok:false,error:"This credential is not accepted by the setup vault."});
   const isWebAgentSecret=key==="AZAD_WEB_AGENT_WORKER_URL" || key==="AZAD_WEB_AGENT_WORKER_TOKEN";
-  if(isWebAgentSecret && !hasGoogleSession(req)) return res.status(401).json({ok:false,authenticated:false,error:"Connect Google to authorize secure Web Agent configuration."});
+  const isOracleSecret=key.startsWith("OCI_OBJECT_STORAGE_");
+  if((isWebAgentSecret || isOracleSecret) && !hasGoogleSession(req)) return res.status(401).json({ok:false,authenticated:false,error:"Connect Google to authorize secure integration configuration."});
   if(value.length<8 || value.length>4096) return res.status(400).json({ok:false,error:"Enter a valid credential value."});
   if(key==="AZAD_WEB_AGENT_WORKER_TOKEN" && value.length<32) return res.status(400).json({ok:false,error:"Worker token must contain at least 32 characters."});
   if(key==="AZAD_WEB_AGENT_WORKER_URL") {
@@ -407,6 +409,7 @@ app.post("/api/setup/secret", async (req,res) => {
       await tokenVault.saveSecret("AI_PROVIDER_TESTED","");
       runtimeSecrets.AI_PROVIDER_TESTED="";
     }
+    if(isOracleSecret) { await tokenVault.saveSecret("OCI_OBJECT_STORAGE_TESTED",""); runtimeSecrets.OCI_OBJECT_STORAGE_TESTED=""; }
     res.json({ok:true,saved:true,key,storage:"encrypted_postgresql",message:"Credential encrypted and saved. Secret value is never returned."});
   } catch(error){res.status(503).json({ok:false,error:"Secure credential storage failed: "+error.message});}
 });
@@ -438,6 +441,51 @@ app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
     await agentRuntime.setWebAgentOperational(true);
     res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander PostgreSQL queue integration is ready; browser task execution is enabled only after this verified connection test."});
   } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"Worker verification failed.").slice(0,300)}); }
+});
+app.post("/api/integrations/oracle-object-storage/test", async (req,res) => {
+  if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!hasGoogleSession(req)) return res.status(401).json({ok:false,error:"Authenticated Commander session required."});
+  if(!rateLimit("oracle-object-storage-test",req,5,60000)) return res.status(429).json({ok:false,error:"Oracle connection test rate limit reached."});
+  if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
+  const namespace=secretValue("OCI_OBJECT_STORAGE_NAMESPACE");
+  const bucket=secretValue("OCI_OBJECT_STORAGE_BUCKET");
+  const region=secretValue("OCI_OBJECT_STORAGE_REGION");
+  const accessKey=secretValue("OCI_OBJECT_STORAGE_ACCESS_KEY");
+  const secretKey=secretValue("OCI_OBJECT_STORAGE_SECRET_KEY");
+  if(!namespace || !bucket || !region || !accessKey || !secretKey) return res.status(409).json({ok:false,configured:false,error:"Save all five Oracle Object Storage connection values first."});
+  if(!/^[a-z0-9-]{3,128}$/.test(namespace) || !/^[A-Za-z0-9._-]{1,255}$/.test(bucket) || !/^[a-z0-9-]{3,64}$/.test(region)) return res.status(400).json({ok:false,error:"Namespace, bucket or OCI region format is invalid."});
+  try {
+    const host=namespace+".compat.objectstorage."+region+".oraclecloud.com";
+    const path="/"+encodeURIComponent(bucket);
+    const now=new Date();
+    const amzDate=now.toISOString().replace(/[:-]|\.\d{3}/g,"");
+    const dateStamp=amzDate.slice(0,8);
+    const payloadHash=crypto.createHash("sha256").update("").digest("hex");
+    const canonicalHeaders="host:"+host+"\nx-amz-content-sha256:"+payloadHash+"\nx-amz-date:"+amzDate+"\n";
+    const signedHeaders="host;x-amz-content-sha256;x-amz-date";
+    const canonicalRequest=["HEAD",path,"",canonicalHeaders,signedHeaders,payloadHash].join("\n");
+    const scope=dateStamp+"/"+region+"/s3/aws4_request";
+    const stringToSign=["AWS4-HMAC-SHA256",amzDate,scope,crypto.createHash("sha256").update(canonicalRequest).digest("hex")].join("\n");
+    const hmac=(key,value)=>crypto.createHmac("sha256",key).update(value).digest();
+    const kDate=hmac("AWS4"+secretKey,dateStamp), kRegion=hmac(kDate,region), kService=hmac(kRegion,"s3"), kSigning=hmac(kService,"aws4_request");
+    const signature=crypto.createHmac("sha256",kSigning).update(stringToSign).digest("hex");
+    const authorization="AWS4-HMAC-SHA256 Credential="+accessKey+"/"+scope+", SignedHeaders="+signedHeaders+", Signature="+signature;
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
+    let response;
+    try { response=await fetch("https://"+host+path,{method:"HEAD",redirect:"error",headers:{Authorization:authorization,"x-amz-date":amzDate,"x-amz-content-sha256":payloadHash},signal:controller.signal}); }
+    finally { clearTimeout(timer); }
+    if(response.status!==200) {
+      const message=response.status===403?"OCI rejected the credentials or bucket permissions. Check the Customer Secret Key and IAM policy.":response.status===404?"The bucket was not found in this namespace and region.":"OCI Object Storage returned HTTP "+response.status+".";
+      throw new Error(message);
+    }
+    const verifiedAt=new Date().toISOString();
+    await tokenVault.saveSecret("OCI_OBJECT_STORAGE_TESTED",verifiedAt);
+    runtimeSecrets.OCI_OBJECT_STORAGE_TESTED=verifiedAt;
+    res.json({ok:true,verified:true,provider:"Oracle Cloud Object Storage",bucket,region,verifiedAt,operation:"HeadBucket",message:"Oracle Object Storage credentials and bucket access verified. No object was uploaded or modified."});
+  } catch(error) {
+    const safeMessage=String(error.message||"Oracle connection test failed.").slice(0,260);
+    res.status(502).json({ok:false,verified:false,error:safeMessage});
+  }
 });
 let aiTestInFlight = null;
 app.post("/api/setup/test-ai", async (req,res) => {
