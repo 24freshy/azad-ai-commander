@@ -59,7 +59,7 @@ test("enqueue validates idempotency key format before database write",async()=>{
 test("running task cancellation requests cooperative abort through its active controller",async()=>{
  const runtime=new AgentRuntime({connectionString:"postgres://localhost/test"});runtime.initialized=true;
  const controller=new AbortController();runtime.activeControllers.set("running-task",controller);
- runtime.pool={query:async(sql)=>{if(sql.includes("status='cancelled'")&&sql.includes("status='queued'"))return {rowCount:0,rows:[]};if(sql.includes("status='cancel_requested'"))return {rowCount:1,rows:[{task_id:"running-task",status:"cancel_requested",title:"System health audit",task_type:"system_health_audit"}]};throw Error("Unexpected SQL");}};
+ runtime.pool={query:async(sql)=>{if(sql.includes("status='cancelled'")&&sql.includes("status='queued'"))return {rowCount:0,rows:[]};if(sql.includes("status='cancel_requested'"))return {rowCount:1,rows:[{task_id:"running-task",status:"cancel_requested",title:"System health audit",task_type:"system_health_audit"}]};if(sql.includes("INSERT INTO commander_task_events"))return {rowCount:1,rows:[{event_id:1,task_id:params[0],event_type:params[1],details:JSON.parse(params[2])}]};throw Error("Unexpected SQL");}};
  const result=await runtime.cancelTask("running-task");
  assert.equal(result.status,"cancel_requested");assert.equal(result.cancellation,"cooperative");assert.equal(controller.signal.aborted,true);
 });
