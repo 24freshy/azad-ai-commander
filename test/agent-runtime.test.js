@@ -36,7 +36,7 @@ test("task routing resolves only to active agents with declared capabilities and
 
 test("persistent scheduler covers health, AI providers and integrations without duplicate intervals",()=>{
  assert.deepEqual(SCHEDULED_JOBS.map(job=>job.type),["system_health_audit","provider_health_audit","integration_audit","security_audit"]);
- assert.equal(new Set(SCHEDULED_JOBS.map(job=>job.key)).size,3);
+ assert.equal(new Set(SCHEDULED_JOBS.map(job=>job.key)).size,4);
  assert.deepEqual(SCHEDULED_JOBS.map(job=>job.intervalMs),[900000,1800000,3600000,86400000]);
  assert.ok(SCHEDULED_JOBS.every(job=>TASK_DEFINITIONS[job.type]&&job.priority>=1&&job.priority<=100));
 });
