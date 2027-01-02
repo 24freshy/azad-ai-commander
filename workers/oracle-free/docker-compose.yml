@@ -1,0 +1,22 @@
+services:
+  youtube-skill-runner:
+    build:
+      context: ../youtube-skill-runner
+      dockerfile: Dockerfile
+    image: azad-youtube-skill-runner: e0ac1e7476e71bed780a6e2ae19a929e40146c87
+    container_name: azad-youtube-skill-runner
+    restart: unless-stopped
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?Set RUNNER_TOKEN in the local .env file}
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1.0
