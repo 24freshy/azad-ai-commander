@@ -42,7 +42,7 @@ const modules = [
   { id: "social", name: "Social Command", status: "missing_meta_integration", description: "Meta OAuth, account connection, composer and publishing automation are not implemented." },
   { id: "analytics", name: "Analytics", status: "partial_read_only", description: "YouTube Analytics and Search Console read-only reports require Google account authorization." },
   { id: "timesfm", name: "TimesFM Forecasting", status: "missing_worker_connection", description: "TimesFM 2.5 forecasting worker is not connected; no forecast inference is available." },
-  { id: "youtube_skill_runner", name: "YouTube Agent Skill Runner", status: "not_installed", description: "The pinned skill pack is documented but not installed or executable through an isolated runner." },
+  { id: "youtube_skill_runner", name: "YouTube Agent Skill Runner", status: "not_installed", description: "The pinned isolated runner container is implemented and CI-tested; its worker host and encrypted Commander credentials are not yet configured." },
   { id: "open_generative_ai", name: "Open Generative AI", status: "missing_worker_connection", description: "The separate media studio has no authenticated service bridge connected." },
   { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." }
 ];
