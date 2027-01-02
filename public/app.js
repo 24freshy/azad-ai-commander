@@ -52,3 +52,24 @@ document.addEventListener('DOMContentLoaded',()=>{
   catch(e){show('Apify verification failed: '+e.message);}
  });
 });
+
+async function loadGmailInbox(){
+ const button=$('gmail-refresh');if(button)button.disabled=true;txt('gmail-status','Gmail inbox loading…');
+ try{
+  const r=await fetch('/api/gmail/messages?q='+encodeURIComponent('in:inbox')+'&maxResults=10',{cache:'no-store'}),d=await r.json();
+  if(!r.ok)throw Error(d.error||'Gmail request failed');
+  const host=$('gmail-messages');host.replaceChildren();
+  if(!d.messages.length){txt('gmail-status','Inbox is connected. No matching messages.');return}
+  d.messages.forEach(m=>{
+   const card=document.createElement('article');card.className='panel';
+   const subject=document.createElement('h3');subject.textContent=m.subject;
+   const from=document.createElement('p');from.textContent='From: '+m.from;
+   const snippet=document.createElement('p');snippet.textContent=m.snippet;
+   const meta=document.createElement('small');meta.textContent=(m.unread?'Unread':'Read')+' · '+m.date;
+   card.append(subject,from,snippet,meta);host.append(card);
+  });
+  txt('gmail-status',d.messages.length+' recent inbox messages loaded · read-only access.');
+ }catch(e){txt('gmail-status','Gmail: '+e.message)}
+ finally{if(button)button.disabled=false}
+}
+bind('gmail-refresh','click',loadGmailInbox);
