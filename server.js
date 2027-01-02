@@ -353,7 +353,7 @@ app.post("/api/setup/test-ai", async (req,res) => {
       try {
         let ok=false;
         if(provider==="gemini") {
-          const response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(apiKey),{
+          const response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(apiKey),{
             method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})
           },{attempts:3,timeoutMs:15000});
@@ -363,7 +363,7 @@ app.post("/api/setup/test-ai", async (req,res) => {
         } else {
           const response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{
             method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},
-            body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0})
+            body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0})
           },{attempts:3,timeoutMs:15000});
           const data=await response.json().catch(()=>({}));
           if(!response.ok) throw new Error(data.error?.message||"Groq test failed ("+response.status+")");
@@ -448,7 +448,7 @@ app.post("/api/agent/chat", async (req,res) => {
   }
   const system = "You are AZAD AI COMMANDER, the user operations command desk. Reply in Hindi. Your executable tools are setup audits, connection verification, Google OAuth handoff, and read-only YouTube Analytics reports when Google is authorized. For other operations, clearly state whether a connected tool exists; never pretend to publish, edit, deploy, connect accounts, or run actions without a successful tool result. Never request secrets in chat. Google OAuth requires user approval. Current audited status: " + JSON.stringify(audit);
   async function askGemini() {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
       method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.2,maxOutputTokens:700}}),
       signal:AbortSignal.timeout(20000)
@@ -462,7 +462,7 @@ app.post("/api/agent/chat", async (req,res) => {
   async function askGroq() {
     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
       method:"POST",headers:{"Authorization":"Bearer "+secretValue("GROQ_API_KEY"),"Content-Type":"application/json"},
-      body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"system",content:system},{role:"user",content:message}],temperature:0.2,max_tokens:700}),
+      body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"system",content:system},{role:"user",content:message}],temperature:0.2,max_tokens:700}),
       signal:AbortSignal.timeout(20000)
     });
     const data=await response.json().catch(()=>({}));
@@ -497,8 +497,8 @@ async function runStartupAIProviderCheck(){
  if(!vaultOperational||!tokenVault)return {tested:false};
  const errors=[];
  for(const provider of ["gemini","groq"]){const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY",apiKey=secretValue(key);if(!apiKey)continue;
- try{let response,data;if(provider==="gemini"){response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.candidates?.[0]?.content?.parts?.length)throw Error(data.error?.message||"Gemini test failed.");}
- else{response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.choices?.[0]?.message?.content)throw Error(data.error?.message||"Groq test failed.");}
+ try{let response,data;if(provider==="gemini"){response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.candidates?.[0]?.content?.parts?.length)throw Error(data.error?.message||"Gemini test failed.");}
+ else{response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.choices?.[0]?.message?.content)throw Error(data.error?.message||"Groq test failed.");}
  await tokenVault.saveSecret("AI_PROVIDER_TESTED",provider);runtimeSecrets.AI_PROVIDER_TESTED=provider;return {tested:true,provider};
  }catch(e){errors.push(provider+": "+e.message);}}
  await tokenVault.saveSecret("AI_PROVIDER_TESTED","").catch(()=>{});runtimeSecrets.AI_PROVIDER_TESTED="";return {tested:false,error:errors.join(" · ")||"No AI provider credentials configured."};
