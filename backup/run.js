@@ -27,7 +27,7 @@ function postgresEnvironment(databaseUrl, baseEnv = process.env) {
   delete env.DATABASE_URL;
   env.PGHOST = parsed.hostname;
   env.PGPORT = parsed.port || "5432";
-  env.PGDATABASE = decodeURIComponent(parsed.pathname.replace(/^\\//, ""));
+  env.PGDATABASE = decodeURIComponent(parsed.pathname.startsWith("/") ? parsed.pathname.slice(1) : parsed.pathname);
   env.PGUSER = decodeURIComponent(parsed.username);
   env.PGPASSWORD = decodeURIComponent(parsed.password);
   const queryEnv = {
