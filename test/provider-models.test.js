@@ -4,3 +4,8 @@ test("AI provider checks use current configured Gemini and Groq model identifier
  assert.match(source,/openai\/gpt-oss-20b/);
  assert.doesNotMatch(source,/gemini-2\.0-flash|llama-3\.3-70b-versatile/);
 });
+test("Groq reasoning model receives enough completion tokens and suppresses reasoning-only output",()=>{
+ assert.match(source,/max_completion_tokens:256,include_reasoning:false/);
+ assert.match(source,/max_completion_tokens:1200,include_reasoning:false/);
+ assert.doesNotMatch(source,/max_tokens:(20|700)/);
+});
