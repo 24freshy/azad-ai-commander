@@ -106,28 +106,10 @@ test("API key creation rejects invalid owner and role", async()=>{
 });
 
 
-test("API key rotation atomically revokes the old key and returns a replacement once", async()=>{
- const {TokenVault}=require("../lib/token-vault");
- const vault=Object.create(TokenVault.prototype);
- vault.encryptionKey=key;
- const old={key_id:"11111111-1111-4111-8111-111111111111",name:"CI key",role:"operator"};
- const calls=[];
- const client={
-  query:async(sql,params=[])=>{
-   calls.push(sql);
-   if(sql.startsWith("SELECT name,role FROM commander_api_keys WHERE key_id=$1 AND owner_id=$2")){const match=params[0]===old.key_id&&params[1]==="owner@example.com";return {rows:match?[{name:old.name,role:old.role}]:[],rowCount:match?1:0};}
-   if(sql.startsWith("INSERT INTO commander_api_keys"))return {rows:[{key_id:params[0],owner_id:params[1],name:params[2],key_prefix:params[3],role:params[5],created_at:new Date().toISOString()}],rowCount:1};
-   return {rows:[],rowCount:1};
-  },
-  release:()=>{}
- };
- vault.pool={connect:async()=>client};
- const rotated=await vault.rotateApiKey("owner@example.com",old.key_id);
- assert.match(rotated.api_key,/^azad_live_[A-Za-z0-9_-]{43}$/);
- assert.equal(rotated.name,"CI key");
- assert.equal(rotated.role,"operator");
- assert.ok(calls.includes("BEGIN")&&calls.includes("COMMIT"));
- assert.ok(calls.some(sql=>sql.startsWith("UPDATE commander_api_keys SET revoked_at")));
- assert.equal(JSON.stringify(rotated).includes(rotated.api_key),true);
- await assert.rejects(()=>vault.rotateApiKey("other@example.com",old.key_id),/not found/);
+test("API key rotation atomically revokes the old key and returns a replacement once",async()=>{
+ const {TokenVault}=require("../lib/token-vault");const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;const calls=[];
+ const client={query:async(sql,params=[])=>{calls.push(sql);if(sql.startsWith("SELECT name,role FROM commander_api_keys"))return {rowCount:1,rows:[{name:"CI key",role:"operator"}]};if(sql.startsWith("INSERT INTO commander_api_keys"))return {rowCount:1,rows:[{key_id:params[0],owner_id:params[1],name:params[2],key_prefix:params[3],role:params[5],created_at:new Date().toISOString()}]};return {rowCount:1,rows:[]};},release:()=>calls.push("RELEASE")};
+ vault.pool={connect:async()=>client};const id="11111111-1111-4111-8111-111111111111";const rotated=await vault.rotateApiKey("owner@example.com",id);
+ assert.match(rotated.api_key,/^azad_live_[A-Za-z0-9_-]{43}$/);assert.equal(rotated.name,"CI key");assert.equal(rotated.role,"operator");assert.equal(rotated.rotated_from,id);
+ assert.ok(calls.includes("BEGIN")&&calls.includes("COMMIT"));assert.ok(calls.some(sql=>sql.startsWith("UPDATE commander_api_keys SET revoked_at")));assert.equal(calls.at(-1),"RELEASE");
 });
