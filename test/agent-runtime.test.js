@@ -31,7 +31,7 @@ test("task routing resolves only to active agents with declared capabilities and
  assert.equal(getTaskDefinition("provider_health_audit").agentId,"system_health");assert.equal(getTaskDefinition("youtube_analytics_report").agentId,"analytics");assert.equal(getTaskDefinition("search_console_report").agentId,"analytics");assert.equal(getTaskDefinition("apify_actor_discovery").agentId,"research");
  for(const [type,definition] of Object.entries(TASK_DEFINITIONS)){
   const agent=AGENT_DEFINITIONS.find(item=>item.id===definition.agentId);
-  assert.ok(agent);assert.equal(agent.status,"active");assert.ok(agent.capabilities.includes(definition.requiredCapability));assert.ok(agent.permissions.includes(definition.requiredPermission));
+  assert.ok(agent);assert.equal(agent.status,"active");assert.ok(agent.capabilities.includes(definition.requiredCapability));assert.ok(agent.permissions.includes(definition.requiredPermission));assert.ok((definition.requiredPermissions||[definition.requiredPermission]).every(permission=>agent.permissions.includes(permission)));
  }
  assert.throws(()=>getTaskDefinition("youtube_publish"),/Unsupported task type/);
 });
