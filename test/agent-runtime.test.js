@@ -1,4 +1,4 @@
-const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,TASK_DEFINITIONS,SCHEDULED_JOBS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
+const test=require("node:test");const assert=require("node:assert/strict");const {AgentRuntime,AGENT_DEFINITIONS,TASK_DEFINITIONS,SCHEDULED_JOBS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
 test("agent registry contains 50 unique agents with explicit permissions and dependencies",()=>{const ids=AGENT_DEFINITIONS.map(x=>x.id);assert.equal(ids.length,50);assert.equal(new Set(ids).size,50);assert.ok(AGENT_DEFINITIONS.every(x=>Array.isArray(x.capabilities)&&Array.isArray(x.permissions)&&Array.isArray(x.dependencies)));assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="active").length,8);assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="planned").length,42);assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="sales_development"&&x.status==="planned"&&x.capabilities.includes("sellbird_prospect_research")));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="azad_web_agent"&&x.status==="planned"&&x.capabilities.includes("azad_web_automation")));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="video_production"&&x.status==="planned"&&x.capabilities.includes("open_generative_ai_media_generation")&&x.capabilities.includes("moneyprinterturbo_video_generation")));const webSpecialists=AGENT_DEFINITIONS.filter(x=>x.id.startsWith("web_"));assert.equal(webSpecialists.length,24);assert.ok(webSpecialists.every(x=>x.status==="planned"&&x.permissions.length===0&&x.capabilities.length>0));assert.ok(webSpecialists.some(x=>x.id==="web_chief_orchestrator"&&x.name==="Chief Web Orchestrator"));assert.ok(webSpecialists.some(x=>x.id==="web_browser_automation"&&x.name==="Browser Automation Agent"));assert.ok(webSpecialists.some(x=>x.id==="web_memory_context"&&x.name==="Memory and Context Agent"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="chief_orchestrator"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="security"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="seo_growth"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="youtube_operations"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="analytics"&&x.status==="active"&&x.capabilities.includes("youtube_analytics_readonly")&&x.capabilities.includes("search_console_readonly")));});
 test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["azad_web_browser_task","system_health_audit","integration_audit","provider_health_audit","security_audit","youtube_analytics_report","search_console_report","apify_actor_discovery"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
 test("retry delay grows exponentially and is capped",()=>{assert.equal(retryDelayMs(1),1000);assert.equal(retryDelayMs(2),2000);assert.equal(retryDelayMs(20),300000);});
@@ -136,4 +136,21 @@ test("agent execution history is scoped to one agent and limits are bounded",asy
  assert.match(captured.sql,/WHERE r.agent_id=\$1/);
  assert.deepEqual(captured.params,["web_research",100]);
  await assert.rejects(()=>runtime.listAgentRuns(""),/Agent ID is required/);
+});
+
+test("workflow status aggregates persisted step states and rejects unknown IDs",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);
+ runtime.initialized=true;
+ const rows=[
+  {task_id:"t1",task_type:"system_health_audit",title:"Health",status:"completed",step_id:"health"},
+  {task_id:"t2",task_type:"integration_audit",title:"Integrations",status:"running",step_id:"integrations"}
+ ];
+ runtime.pool={query:async(sql,params)=>{assert.match(sql,/workflowId/);assert.deepEqual(params,["123e4567-e89b-12d3-a456-426614174000"]);return {rows,rowCount:rows.length};}};
+ const workflow=await runtime.getWorkflow("123e4567-e89b-12d3-a456-426614174000");
+ assert.equal(workflow.status,"running");
+ assert.equal(workflow.total,2);
+ assert.equal(workflow.counts.completed,1);
+ assert.equal(workflow.counts.running,1);
+ assert.deepEqual(workflow.tasks.map(x=>x.step_id),["health","integrations"]);
+ assert.throws(()=>runtime.getWorkflow("bad"),/valid workflow ID/);
 });
