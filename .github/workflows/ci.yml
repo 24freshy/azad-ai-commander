@@ -25,3 +25,19 @@ jobs:
         run: python -m py_compile workers/youtube-skill-runner/server.py
       - name: Build isolated YouTube runner image
         run: docker build -t azad-youtube-skill-runner:ci workers/youtube-skill-runner
+      - name: Smoke-test authenticated YouTube runner API
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="test-runner-token-for-ci-0123456789abcdef"
+          docker run -d --name azad-youtube-runner-ci -e RUNNER_TOKEN="$token" -p 8080:8080 azad-youtube-skill-runner:ci
+          trap 'docker rm -f azad-youtube-runner-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8080/health >/tmp/runner-health.json; then break; fi
+            sleep 1
+          done
+          python -c 'import json; d=json.load(open("/tmp/runner-health.json")); assert d["service"] == "youtube-agent-skill-runner" and len(d["tools"]) == 9'
+          curl -fsS -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            -d '{"tool":"hookscore","input":{"hook":"Why do viewers leave before thirty seconds?"}}' \
+            http://127.0.0.1:8080/v1/run >/tmp/runner-result.json
+          python -c 'import json; d=json.load(open("/tmp/runner-result.json")); assert d["ok"] is True and d["tool"] == "hookscore" and d["result"]'
