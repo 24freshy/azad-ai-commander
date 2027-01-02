@@ -117,6 +117,17 @@ async function sha256File(file) {
   return hash.digest("hex");
 }
 
+function verifyUploadedObject(response, expected) {
+  const headers = response && response.headers ? response.headers : {};
+  const remoteBytes = Number(headers["content-length"]);
+  const remoteSha256 = headers["x-amz-meta-sha256"];
+  if (!response || response.statusCode !== 200 || !Number.isSafeInteger(remoteBytes) ||
+      remoteBytes !== expected.size || remoteSha256 !== expected.sha256) {
+    throw new Error("Backup upload verification failed: remote object status, size, or SHA-256 metadata did not match the uploaded artifact.");
+  }
+  return true;
+}
+
 async function runBackup() {
   const databaseUrl = required("DATABASE_URL");
   const namespace = required("OCI_OBJECT_STORAGE_NAMESPACE");
@@ -176,11 +187,7 @@ async function runBackup() {
       method: "HEAD", bucket, key: objectKey, region, namespace, accessKey, secretKey,
       body: null, contentHash: EMPTY_SHA256
     });
-    const remoteBytes = Number(verified.headers && verified.headers["content-length"]);
-    const remoteSha256 = verified.headers && verified.headers["x-amz-meta-sha256"];
-    if (verified.statusCode !== 200 || !Number.isSafeInteger(remoteBytes) || remoteBytes !== size || remoteSha256 !== payloadHash) {
-      throw new Error("Backup upload verification failed: remote object status, size, or SHA-256 metadata did not match the uploaded artifact.");
-    }
+    verifyUploadedObject(verified, { size, sha256: payloadHash });
     console.log(JSON.stringify({
       ok: true, objectKey, encryptedBytes: size, sha256: payloadHash,
       encryption: "AES-256-GCM", uploadVerified: true, createdAt: now.toISOString()
@@ -200,4 +207,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { encryptionKey, postgresEnvironment, signingKey, sha256File, runBackup };
+module.exports = { encryptionKey, postgresEnvironment, signingKey, sha256File, verifyUploadedObject, runBackup };
