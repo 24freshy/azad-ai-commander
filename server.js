@@ -35,7 +35,8 @@ const integrations = [
   { id: "sellbird", name: "Sellbird MCP Bridge", provider: "Sellbird", required: ["SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"], docs: "https://github.com/ethanplusai/sellbird" },
   { id: "moneyprinterturbo", name: "MoneyPrinterTurbo Video Engine", provider: "MoneyPrinterTurbo", required: ["MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY"], docs: "https://github.com/harry0703/MoneyPrinterTurbo" },
   { id: "azad_web_agent_worker", name: "AZAD AI Web Agent Worker", provider: "Self-hosted Playwright", required: ["AZAD_WEB_AGENT_WORKER_URL", "AZAD_WEB_AGENT_WORKER_TOKEN"], docs: "https://playwright.dev/docs/docker" },
-  { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
+  { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" },
+  { id: "oracle_object_storage", name: "Oracle Cloud Object Storage (Encrypted Backups)", provider: "Oracle Cloud Infrastructure", required: ["OCI_OBJECT_STORAGE_NAMESPACE", "OCI_OBJECT_STORAGE_BUCKET", "OCI_OBJECT_STORAGE_REGION", "OCI_OBJECT_STORAGE_ACCESS_KEY", "OCI_OBJECT_STORAGE_SECRET_KEY"], docs: "https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/s3compatibleapi.htm" }
 ];
 const modules = [
   { id: "youtube", name: "YouTube Studio", status: "partial_read_only", description: "Google OAuth handoff and read-only channel analytics are implemented; upload and publishing automation are not implemented." },
@@ -82,7 +83,7 @@ let vaultError = null;
 let runtimeSecrets = {};
 let agentRuntime = null;
 let agentRuntimeError = null;
-const ALLOWED_SETUP_SECRETS = new Set(["AZAD_WEB_AGENT_WORKER_URL", "AZAD_WEB_AGENT_WORKER_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"]);
+const ALLOWED_SETUP_SECRETS = new Set(["AZAD_WEB_AGENT_WORKER_URL", "AZAD_WEB_AGENT_WORKER_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN", "OCI_OBJECT_STORAGE_NAMESPACE", "OCI_OBJECT_STORAGE_BUCKET", "OCI_OBJECT_STORAGE_REGION", "OCI_OBJECT_STORAGE_ACCESS_KEY", "OCI_OBJECT_STORAGE_SECRET_KEY"]);
 function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
