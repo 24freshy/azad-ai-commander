@@ -42,6 +42,14 @@ jobs:
             http://127.0.0.1:8080/v1/run >/tmp/runner-result.json
           python -c 'import json; d=json.load(open("/tmp/runner-result.json")); assert d["ok"] is True and d["tool"] == "hookscore" and d["result"]'
 
+      - name: Validate encrypted PostgreSQL backup runner
+        run: |
+          node --check backup/run.js
+          node -e 'const { encryptionKey } = require("./backup/run"); process.env.BACKUP_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; if (encryptionKey().length !== 32) process.exit(1)'
+      - name: Build isolated PostgreSQL backup image
+        run: |
+          docker build -f backup/Dockerfile -t azad-commander-backup:ci .
+          docker run --rm azad-commander-backup:ci pg_dump --version
       - name: Validate independent browser worker syntax
         run: |
           node --check workers/web-agent/server.js
