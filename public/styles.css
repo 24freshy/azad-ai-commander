@@ -289,3 +289,10 @@ body:has(.sidebar-collapsed) main{margin-left:76px!important}
  .sidebar-collapsed nav .nav-link>span{width:18px!important;font-size:16px!important}
  .sidebar-collapsed .sidebar-profile{justify-content:flex-start!important;width:100%!important}
 }
+
+/* Override legacy collapsed rules: keep every navigation destination reachable */
+.sidebar.sidebar-collapsed nav .nav-link:not(.active){display:flex!important}
+.sidebar.sidebar-collapsed nav .nav-link:not(.active) span{display:inline-block!important}
+@media(max-width:800px){
+ .sidebar.sidebar-collapsed nav .nav-link:not(.active){display:flex!important}
+}
