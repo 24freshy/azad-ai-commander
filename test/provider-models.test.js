@@ -15,3 +15,8 @@ test("external project integrations expose secure setup requirements without cla
  assert.match(source,/not_installed/);
  assert.match(source,/missing_mcp_bridge/);
 });
+
+test("integration summary counts verified services as configured and keeps unverified credentials pending",()=>{
+ assert.match(source,/ready:x\.verified \|\| x\.status === "credentials_present",verified:x\.verified/);
+ assert.match(source,/configured: statuses\.filter\(x => x\.verified \|\| x\.status === "credentials_present"\)\.length, pending: statuses\.filter\(x => !x\.verified\)\.length/);
+});
