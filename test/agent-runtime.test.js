@@ -191,3 +191,17 @@ test("workflow reports partial completion when terminal steps include successes 
  const workflow=await runtime.getWorkflow("123e4567-e89b-12d3-a456-426614174000");
  assert.equal(workflow.status,"partially_completed");
 });
+
+test("persistent task events are ordered and query limits are bounded",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;let queryArgs;
+ runtime.pool={query:async(sql,args)=>{queryArgs={sql,args};return {rows:[{event_id:1,event_type:"queued"},{event_id:2,event_type:"running"}]};}};
+ const events=await runtime.listTaskEvents("task-123",999);
+ assert.equal(events.length,2);assert.equal(queryArgs.args[0],"task-123");assert.equal(queryArgs.args[1],250);assert.match(queryArgs.sql,/ORDER BY event_id ASC/);
+});
+test("recordTaskEvent validates required fields and persists structured details",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;let saved;
+ runtime.pool={query:async(sql,args)=>{saved={sql,args};return {rows:[{event_id:7,task_id:args[0],event_type:args[1],details:JSON.parse(args[2])}]};}};
+ const event=await runtime.recordTaskEvent("task-123","queued",{priority:80});
+ assert.equal(event.event_type,"queued");assert.deepEqual(JSON.parse(saved.args[2]),{priority:80});
+ await assert.rejects(()=>runtime.recordTaskEvent("","queued"),/Valid task ID/);
+});
