@@ -40,3 +40,25 @@ test("persistent scheduler covers health, AI providers and integrations without 
  assert.deepEqual(SCHEDULED_JOBS.map(job=>job.intervalMs),[900000,1800000,3600000]);
  assert.ok(SCHEDULED_JOBS.every(job=>TASK_DEFINITIONS[job.type]&&job.priority>=1&&job.priority<=100));
 });
+
+const {AgentRuntime}=require("../lib/agent-runtime");
+test("enqueue deduplicates repeated idempotency keys and returns the original task",async()=>{
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",logger:{error(){}}});
+ runtime.initialized=true;
+ const existing={task_id:"existing-task",task_type:"system_health_audit",title:"System health audit",status:"queued",priority:90,assigned_agent:"system_health",attempts:0,idempotency_key:"same-command"};
+ const calls=[];
+ runtime.pool={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("INSERT INTO commander_tasks"))return {rowCount:0,rows:[]};if(sql.includes("WHERE idempotency_key=$1"))return {rowCount:1,rows:[existing]};throw Error("Unexpected SQL");}};
+ const result=await runtime.enqueue("system_health_audit",{},90,"same-command");
+ assert.equal(result.task_id,"existing-task");assert.equal(result.deduplicated,true);assert.equal(calls.length,2);assert.match(calls[0].sql,/ON CONFLICT\\(idempotency_key\\)/);
+});
+test("enqueue validates idempotency key format before database write",async()=>{
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test"});runtime.initialized=true;let writes=0;runtime.pool={query:async()=>{writes++;return {rowCount:1,rows:[]};}};
+ await assert.rejects(()=>runtime.enqueue("system_health_audit",{},90,"bad key"),/safe characters/);assert.equal(writes,0);
+});
+test("running task cancellation requests cooperative abort through its active controller",async()=>{
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test"});runtime.initialized=true;
+ const controller=new AbortController();runtime.activeControllers.set("running-task",controller);
+ runtime.pool={query:async(sql)=>{if(sql.includes("status='cancelled'")&&sql.includes("status='queued'"))return {rowCount:0,rows:[]};if(sql.includes("status='cancel_requested'"))return {rowCount:1,rows:[{task_id:"running-task",status:"cancel_requested",title:"System health audit",task_type:"system_health_audit"}]};throw Error("Unexpected SQL");}};
+ const result=await runtime.cancelTask("running-task");
+ assert.equal(result.status,"cancel_requested");assert.equal(result.cancellation,"cooperative");assert.equal(controller.signal.aborted,true);
+});
