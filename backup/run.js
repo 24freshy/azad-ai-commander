@@ -18,6 +18,35 @@ function required(name) {
   return String(value).trim();
 }
 
+function postgresEnvironment(databaseUrl, baseEnv = process.env) {
+  const parsed = new URL(databaseUrl);
+  if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
+    throw new Error("DATABASE_URL must use the postgres:// or postgresql:// scheme.");
+  }
+  const env = { ...baseEnv };
+  delete env.DATABASE_URL;
+  env.PGHOST = parsed.hostname;
+  env.PGPORT = parsed.port || "5432";
+  env.PGDATABASE = decodeURIComponent(parsed.pathname.replace(/^\\//, ""));
+  env.PGUSER = decodeURIComponent(parsed.username);
+  env.PGPASSWORD = decodeURIComponent(parsed.password);
+  const queryEnv = {
+    sslmode: "PGSSLMODE",
+    application_name: "PGAPPNAME",
+    connect_timeout: "PGCONNECT_TIMEOUT",
+    options: "PGOPTIONS",
+    sslrootcert: "PGSSLROOTCERT",
+    sslcert: "PGSSLCERT",
+    sslkey: "PGSSLKEY",
+    target_session_attrs: "PGTARGETSESSIONATTRS"
+  };
+  for (const [parameter, variable] of Object.entries(queryEnv)) {
+    const value = parsed.searchParams.get(parameter);
+    if (value !== null) env[variable] = value;
+  }
+  return env;
+}
+
 function encryptionKey() {
   const raw = required("BACKUP_ENCRYPTION_KEY");
   const key = /^[a-f0-9]{64}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
@@ -116,9 +145,8 @@ async function runBackup() {
   });
 
   let stderr = "";
-  const childEnv = { ...process.env };
-  delete childEnv.PGPASSWORD;
-  const child = spawn("pg_dump", ["--format=custom", "--no-owner", "--no-acl", "--dbname", databaseUrl, "--file=-"], {
+  const childEnv = postgresEnvironment(databaseUrl);
+  const child = spawn("pg_dump", ["--format=custom", "--no-owner", "--no-acl", "--file=-"], {
     stdio: ["ignore", "pipe", "pipe"], env: childEnv
   });
   const childExit = new Promise((resolve, reject) => {
@@ -165,4 +193,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { encryptionKey, signingKey, sha256File, runBackup };
+module.exports = { encryptionKey, postgresEnvironment, signingKey, sha256File, runBackup };
