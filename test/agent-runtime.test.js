@@ -1,10 +1,10 @@
 const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,TASK_DEFINITIONS,SCHEDULED_JOBS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
-test("agent registry contains 24 unique agents with explicit permissions and dependencies",()=>{const ids=AGENT_DEFINITIONS.map(x=>x.id);assert.equal(ids.length,24);assert.equal(new Set(ids).size,24);assert.ok(AGENT_DEFINITIONS.every(x=>Array.isArray(x.capabilities)&&Array.isArray(x.permissions)&&Array.isArray(x.dependencies)));assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="active").length,5);assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="planned").length,19);assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="chief_orchestrator"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="seo_growth"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="youtube_operations"&&x.status==="planned"));});
-test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["system_health_audit","integration_audit","provider_health_audit"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
+test("agent registry contains 24 unique agents with explicit permissions and dependencies",()=>{const ids=AGENT_DEFINITIONS.map(x=>x.id);assert.equal(ids.length,24);assert.equal(new Set(ids).size,24);assert.ok(AGENT_DEFINITIONS.every(x=>Array.isArray(x.capabilities)&&Array.isArray(x.permissions)&&Array.isArray(x.dependencies)));assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="active").length,6);assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="planned").length,18);assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="chief_orchestrator"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="security"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="seo_growth"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="youtube_operations"&&x.status==="planned"));});
+test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["system_health_audit","integration_audit","provider_health_audit","security_audit"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
 test("retry delay grows exponentially and is capped",()=>{assert.equal(retryDelayMs(1),1000);assert.equal(retryDelayMs(2),2000);assert.equal(retryDelayMs(20),300000);});
 test("workflow planner validates task types and dependency graphs",()=>{const plan=validateWorkflow([{id:"audit",taskType:"system_health_audit"},{id:"connections",taskType:"integration_audit",dependsOn:["audit"]}]);assert.equal(plan.length,2);assert.deepEqual(plan[1].dependsOn,["audit"]);assert.throws(()=>validateWorkflow([{id:"x",taskType:"system_health_audit",dependsOn:["y"]}]),/unknown or identical/);assert.throws(()=>validateWorkflow([{id:"x",taskType:"system_health_audit",dependsOn:["y"]},{id:"y",taskType:"integration_audit",dependsOn:["x"]}]),/cycles/);assert.throws(()=>validateWorkflow([{id:"x",taskType:"shell_command"}]),/Unsupported task type/);});
 
-test("natural-language full audit creates a dependency-aware workflow",()=>{const {resolveCommanderWorkflow}=require("../lib/command-router");const plan=resolveCommanderWorkflow("पूरे सिस्टम की जाँच करें");assert.equal(plan.length,3);assert.equal(plan[0].taskType,"system_health_audit");assert.equal(plan[1].taskType,"provider_health_audit");assert.deepEqual(plan[2].dependsOn,["system"]);assert.equal(resolveCommanderWorkflow("hello"),null);assert.equal(resolveCommanderWorkflow("Build full autonomy for AZAD AI COMMANDER").length,3);assert.equal(resolveCommanderWorkflow("Complete digital operations").length,3);});
+test("natural-language full audit creates a dependency-aware workflow",()=>{const {resolveCommanderWorkflow}=require("../lib/command-router");const plan=resolveCommanderWorkflow("पूरे सिस्टम की जाँच करें");assert.equal(plan.length,4);assert.equal(plan[0].taskType,"system_health_audit");assert.equal(plan[1].taskType,"provider_health_audit");assert.deepEqual(plan[2].dependsOn,[]);assert.deepEqual(plan[3].dependsOn,["system"]);assert.equal(resolveCommanderWorkflow("hello"),null);assert.equal(resolveCommanderWorkflow("Build full autonomy for AZAD AI COMMANDER").length,4);assert.equal(resolveCommanderWorkflow("Complete digital operations").length,4);});
 
 const {extractJson,validatePlannerOutput}=require("../lib/ai-planner");
 test("structured planner accepts only implemented workflow task types",()=>{
@@ -23,7 +23,7 @@ test("structured planner treats unsupported requests as non-executable",()=>{
 });
 
 test("task routing resolves only to active agents with declared capabilities and permissions",()=>{
- assert.deepEqual(Object.keys(TASK_DEFINITIONS).sort(),["integration_audit","provider_health_audit","system_health_audit"]);
+ assert.deepEqual(Object.keys(TASK_DEFINITIONS).sort(),["integration_audit","provider_health_audit","security_audit","system_health_audit"]);
  assert.equal(getTaskDefinition("system_health_audit").agentId,"system_health");
  assert.equal(getTaskDefinition("integration_audit").agentId,"integration_api");
  assert.equal(getTaskDefinition("provider_health_audit").agentId,"system_health");
@@ -35,9 +35,9 @@ test("task routing resolves only to active agents with declared capabilities and
 });
 
 test("persistent scheduler covers health, AI providers and integrations without duplicate intervals",()=>{
- assert.deepEqual(SCHEDULED_JOBS.map(job=>job.type),["system_health_audit","provider_health_audit","integration_audit"]);
+ assert.deepEqual(SCHEDULED_JOBS.map(job=>job.type),["system_health_audit","provider_health_audit","integration_audit","security_audit"]);
  assert.equal(new Set(SCHEDULED_JOBS.map(job=>job.key)).size,3);
- assert.deepEqual(SCHEDULED_JOBS.map(job=>job.intervalMs),[900000,1800000,3600000]);
+ assert.deepEqual(SCHEDULED_JOBS.map(job=>job.intervalMs),[900000,1800000,3600000,86400000]);
  assert.ok(SCHEDULED_JOBS.every(job=>TASK_DEFINITIONS[job.type]&&job.priority>=1&&job.priority<=100));
 });
 
