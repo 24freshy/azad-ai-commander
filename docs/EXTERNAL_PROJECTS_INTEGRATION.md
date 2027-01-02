@@ -26,7 +26,8 @@ This register records the requested upstream projects and the safe integration b
 - Pinned revision: `e0ac1e7476e71bed780a6e2ae19a929e40146c87`.
 - License: MIT; preserve upstream copyright and license notices.
 - Pack scope: 12 YouTube-focused skills and 9 Python utilities for research, scripting, title/thumbnail review, editing, chapters, Shorts and retention analysis.
-- Current state: upstream pack is reviewed and documented, but is not vendored or executable in the production service. There is no isolated Python runner.
+- Current state: upstream pack is reviewed and documented. The Commander now has a same-origin, Google-session-protected runner verification adapter. It checks a public HTTPS worker's authenticated `/health` response, exact pinned revision and all nine tool identifiers, with DNS/IP checks to reject private-network targets. The worker itself is still not deployed or connected.
+- Runner health contract: `GET /health` with `Authorization: Bearer <token>` must return `{ "service": "youtube-agent-skill-runner", "revision": "e0ac1e7476e71bed780a6e2ae19a929e40146c87", "tools": ["hookscore", "scriptcheck", "title", "sourcekit", "deadair", "chapters", "retention", "shorts", "swipe"] }`.
 - Safe path: vendor only the pinned revision, preserve LICENSE, run upstream tests, expose a narrow allowlisted Python tool manifest, and validate paths, timeouts and output sizes.
 - Publishing: YouTube OAuth currently grants read-only scopes. Upload and publishing are not enabled by this skill pack and require separate write scopes and API implementation.
 
@@ -70,3 +71,8 @@ The upstream projects are not one combined executable. They have different runti
 The Commander integration registry now includes explicit service connection requirements for TimesFM, the YouTube Agent Skill runner, Open Generative AI and Sellbird, alongside MoneyPrinterTurbo. Their URL/token fields are accepted by the existing same-origin, rate-limited setup endpoint and stored through the encrypted PostgreSQL vault. The status API reports only configured/missing fields and never returns credential values.
 
 These entries are configuration readiness only: they do not imply the upstream project has been deployed, its API contract has been validated, or its agent is operational. The modules endpoint explicitly reports TimesFM, the YouTube runner, Open Generative AI and Sellbird as unavailable until their runtime bridges are implemented and tested. Do not enter these values until the corresponding isolated service exists and its authentication contract is confirmed.
+
+
+### YouTube Agent Skill runner verification adapter
+
+The Commander exposes `POST /api/integrations/youtube-skill/test`. It requires the existing authenticated Google Commander session and same-origin request, encrypted vault readiness, and the two encrypted runner settings. The adapter rejects non-HTTPS URLs, embedded URL credentials, IP literals, local/internal hostnames and DNS results resolving to non-public addresses. Redirects are disabled. A successful check persists only a verification timestamp in the encrypted vault and changes the module readiness state; it does not enable YouTube publishing. No runner credentials or endpoints are currently configured, so the module remains `not_installed`.
