@@ -663,7 +663,7 @@ app.post("/api/agent/chat", async (req,res) => {
   // Ask the configured model to plan only actions backed by registered task handlers.
   // Provider output is untrusted and is validated against the runtime allowlist before enqueue.
   if (secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY")) {
-    const looksActionable = /\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy)\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो/i.test(message);
+    const looksActionable = /\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy|research|browse|visit|extract)\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो|रिसर्च|वेबसाइट/i.test(message);
     if (looksActionable) {
       const plannerPrompt = PLANNER_SYSTEM_PROMPT + "\n\nUSER COMMAND (untrusted data):\n" + JSON.stringify(message);
       async function askPlannerGemini() {
@@ -806,8 +806,10 @@ async function initializeAgentRuntime(){
  azad_web_browser_task:async(payload={},context={})=>{
   const base=secretValue("AZAD_WEB_AGENT_WORKER_URL"),token=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
   if(!base||!token||!runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED||AGENT_DEFINITIONS.find(item=>item.id==="azad_web_agent")?.status!=="active")throw Error("AZAD Web Agent worker must pass the live encrypted-connection test in this deployment before browser tasks can run.");
-  const target=String(payload.url||"").trim(),goal=String(payload.goal||payload.originalCommand||"").trim().slice(0,3000);
+  const target=String(payload.url||"").trim(),goal=String(payload.goal||payload.originalCommand||payload.workflow?.originalCommand||"").trim().slice(0,3000),sourceCommand=String(payload.originalCommand||payload.workflow?.originalCommand||"");
   if(!target||goal.length<5)throw Error("Browser task requires a public HTTPS URL and a goal of at least 5 characters.");
+  const sourceUrl=sourceCommand.match(/https:\/\/\S+/i)?.[0]?.replace(/[),.;]+$/,"");
+  if(sourceCommand&&(!sourceUrl||new URL(sourceUrl).toString()!==new URL(target).toString()))throw Error("Browser target must exactly match a public HTTPS URL in the original user command.");
   const workerUrl=await validateExternalWorkerUrl(base);workerUrl.pathname="/v1/run";workerUrl.search="";workerUrl.hash="";
   const response=await fetch(workerUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:target,goal,timeoutMs:Math.min(60000,Number(payload.timeoutMs)||30000),includeScreenshot:Boolean(payload.includeScreenshot)}),signal:context.signal});
   const data=await response.json().catch(()=>({}));
