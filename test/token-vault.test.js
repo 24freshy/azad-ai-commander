@@ -131,3 +131,12 @@ test("API key rotation atomically revokes the old key and returns a replacement 
  assert.equal(JSON.stringify(rotated).includes(rotated.api_key),true);
  await assert.rejects(()=>vault.rotateApiKey("other@example.com",old.key_id),/not found/);
 });
+
+test("API key rotation atomically revokes the old key and returns a replacement once",async()=>{
+ const {TokenVault}=require("../lib/token-vault");const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;const calls=[];
+ const client={query:async(sql,params)=>{calls.push(sql);if(sql.startsWith("SELECT name,role"))return {rowCount:1,rows:[{name:"Automation",role:"operator"}]};if(sql.startsWith("INSERT INTO commander_api_keys"))return {rows:[{key_id:params[0],name:params[2],role:params[5]}]};return {rowCount:1,rows:[]};},release:()=>calls.push("RELEASE")};
+ vault.pool={connect:async()=>client};
+ const id="123e4567-e89b-42d3-a456-426614174000";const result=await vault.rotateApiKey("owner@example.com",id);
+ assert.match(result.api_key,/^azad_live_[A-Za-z0-9_-]{43}$/);assert.equal(result.rotated_from,id);
+ assert.ok(calls.includes("COMMIT"));assert.ok(calls.some(x=>x.startsWith("UPDATE commander_api_keys SET revoked_at")));assert.equal(calls.at(-1),"RELEASE");
+});
