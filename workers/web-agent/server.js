@@ -77,7 +77,8 @@ app.post("/v1/run", authenticate, async (req,res) => {
     const text=(await page.locator("body").innerText({timeout:10000}).catch(()=> "" )).slice(0,20000);
     const headings=await page.locator("h1,h2,h3").allTextContents().catch(()=>[]);
     const links=await page.locator("a[href]").evaluateAll(as=>as.slice(0,100).map(a=>({text:(a.innerText||"").trim().slice(0,200),href:a.href})));
-    const screenshot=req.body?.includeScreenshot===true?await page.screenshot({type:"png",fullPage:false}).catch(()=>null):null;
+    let screenshot=req.body?.includeScreenshot===true?await page.screenshot({type:"png",fullPage:false}).catch(()=>null):null;
+    if(screenshot&&screenshot.length>1500000)screenshot=null;
     return res.json({ok:true,taskId:crypto.randomUUID(),status:"completed",result:{url:finalUrl,title,goal,headings:headings.slice(0,100),links,text,...(screenshot?{screenshotBase64:screenshot.toString("base64")}: {})},durationMs:Date.now()-started,completedAt:new Date().toISOString()});
   } catch(e) {
     return res.status(502).json({ok:false,status:"failed",error:String(e.message||e).slice(0,500),durationMs:Date.now()-started});
