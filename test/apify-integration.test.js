@@ -11,6 +11,7 @@ test("Apify integration is registered and token is accepted only by encrypted se
  assert.match(source,/Authorization:"Bearer "\+apiToken/);
  assert.match(source,/api\.apify\.com\/v2\/users\/me/);
  assert.match(source,/Encrypted PostgreSQL vault is not operational/);
+ assert.match(source,/status: verified \? "verified"/);
 });
 test("Apify settings can save token and verify account without exposing token",()=>{
  assert.match(html,/id="apify-api-token"/);
@@ -18,4 +19,14 @@ test("Apify settings can save token and verify account without exposing token",(
  assert.match(html,/id="apify-test-token"/);
  assert.match(app,/key:'APIFY_API_TOKEN'/);
  assert.match(app,/\/api\/integrations\/apify\/test/);
+});
+
+test("Research Agent advertises Apify capabilities without being falsely activated",()=>{
+ const runtime=fs.readFileSync(require.resolve("../lib/agent-runtime"),"utf8");
+ assert.match(runtime,/apify_actor_discovery/);
+ assert.match(runtime,/apify_data_extraction/);
+ assert.match(runtime,/Research Agent.*"planned"/);
+});
+test("Connections UI distinguishes verified Apify from merely configured credentials",()=>{
+ assert.match(app,/i\.verified\?'Verified'/);
 });
