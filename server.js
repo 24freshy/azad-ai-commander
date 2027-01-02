@@ -371,7 +371,16 @@ app.post("/api/setup/secret", async (req,res) => {
   if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
   const key=String(req.body?.key||""); const value=String(req.body?.value||"").trim();
   if(!ALLOWED_SETUP_SECRETS.has(key)) return res.status(400).json({ok:false,error:"This credential is not accepted by the setup vault."});
+  const isWebAgentSecret=key==="AZAD_WEB_AGENT_WORKER_URL" || key==="AZAD_WEB_AGENT_WORKER_TOKEN";
+  if(isWebAgentSecret && !hasGoogleSession(req)) return res.status(401).json({ok:false,authenticated:false,error:"Connect Google to authorize secure Web Agent configuration."});
   if(value.length<8 || value.length>4096) return res.status(400).json({ok:false,error:"Enter a valid credential value."});
+  if(key==="AZAD_WEB_AGENT_WORKER_TOKEN" && value.length<32) return res.status(400).json({ok:false,error:"Worker token must contain at least 32 characters."});
+  if(key==="AZAD_WEB_AGENT_WORKER_URL") {
+    try {
+      const parsed=new URL(value);
+      if(parsed.protocol!=="https:" || parsed.hostname!=="azad-ai-web-agent-worker.onrender.com" || parsed.username || parsed.password || parsed.port || parsed.pathname!=="/" || parsed.search || parsed.hash) throw new Error();
+    } catch { return res.status(400).json({ok:false,error:"Only the configured AZAD Render worker HTTPS endpoint is accepted."}); }
+  }
   try {
     await tokenVault.saveSecret(key,value);
     runtimeSecrets[key]=value;
