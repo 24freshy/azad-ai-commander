@@ -27,3 +27,39 @@ test("vault encryption key must be exactly 32 bytes encoded as hex", () => {
   assert.equal(getEncryptionKey(key).length, 32);
   assert.throws(() => getEncryptionKey("too-short"));
 });
+
+test("browser session payload is encrypted at rest and owner-scoped", async () => {
+  const { TokenVault } = require("../lib/token-vault");
+  const vault = Object.create(TokenVault.prototype); vault.encryptionKey = key;
+  let stored;
+  vault.pool = { query: async (sql, params) => {
+    if (sql.includes("INSERT INTO commander_browser_sessions")) {
+      stored = {session_id:params[0],owner_id:params[1],label:params[2],record_version:params[3],iv:params[4],auth_tag:params[5],ciphertext:params[6],expires_at:"2030-01-01T00:00:00Z"};
+      return {rows:[{session_id:params[0],owner_id:params[1],label:params[2],expires_at:stored.expires_at}]};
+    }
+    if (sql.includes("SELECT session_id,owner_id,label,record_version")) return {rows:params[1]==="owner@example.com"?[stored]:[]};
+    throw new Error("Unexpected SQL");
+  }};
+  const created=await vault.createBrowserSession("owner@example.com","Research",{cookies:[{name:"sid",value:"secret-cookie"}]},12);
+  assert.equal(JSON.stringify(stored).includes("secret-cookie"),false);
+  assert.equal((await vault.getBrowserSession("owner@example.com",created.session_id)).state.cookies[0].value,"secret-cookie");
+  assert.equal(await vault.getBrowserSession("other@example.com",created.session_id),null);
+});
+test("browser sessions reject invalid owners, TTLs, IDs and oversized state", async () => {
+  const { TokenVault }=require("../lib/token-vault");
+  const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;vault.pool={query:async()=>({rows:[],rowCount:0})};
+  await assert.rejects(()=>vault.createBrowserSession("bad","x",{},24),/owner/);
+  await assert.rejects(()=>vault.createBrowserSession("owner@example.com","x",{},0),/TTL/);
+  await assert.rejects(()=>vault.createBrowserSession("owner@example.com","x","invalid",24),/JSON object/);
+  await assert.rejects(()=>vault.createBrowserSession("owner@example.com","x",{large:"x".repeat(1024*1024)},24),/1 MB/);
+  await assert.rejects(()=>vault.getBrowserSession("owner@example.com","bad"),/session ID/);
+});
+test("browser session deletion is scoped to the owner", async () => {
+  const { TokenVault }=require("../lib/token-vault");
+  const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;let args;
+  vault.pool={query:async(_sql,params)=>{args=params;return {rowCount:params[1]==="owner@example.com"?1:0};}};
+  const id="123e4567-e89b-42d3-a456-426614174000";
+  assert.equal(await vault.deleteBrowserSession("other@example.com",id),false);
+  assert.deepEqual(args,[id,"other@example.com"]);
+  assert.equal(await vault.deleteBrowserSession("owner@example.com",id),true);
+});
