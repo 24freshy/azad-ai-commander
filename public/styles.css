@@ -54,3 +54,48 @@ h1{font-size:20px}
  .integration-actions button,.integration-actions a.action{flex:1 1 145px;min-width:0}
  .integration-main small code{overflow-wrap:anywhere}
 }
+
+
+/* AZAD AI COMMAND DESK — simplified, human-first interface */
+:root{--bg:#0b1511;--panel:#14251c;--line:#30483a;--accent:#c4dfc9;--text:#f1f6f2;--muted:#b2c2b6}
+body{background:radial-gradient(ellipse at 72% 0%,#1a3325 0,transparent 42%),var(--bg)}
+.sidebar{background:#0c1912;border-right-color:#263d2e}
+.sidebar nav button{font-size:13px;padding:13px 14px;border-radius:10px}
+.sidebar nav button.active{background:#254331;color:#fff;box-shadow:inset 3px 0 #c4dfc9}
+main{max-width:1450px;padding-top:24px}
+header{border-bottom-color:#30483a}
+#title{font-size:clamp(22px,3vw,30px);letter-spacing:-.035em}
+#view-agent .hero{padding:clamp(22px,4vw,42px);border-radius:20px;background:linear-gradient(120deg,#1b3828,#122219);border-color:#45644d}
+#view-agent .hero h2{font-size:clamp(27px,4vw,42px);line-height:1.12;max-width:720px}
+#view-agent .hero p:not(.eyebrow){font-size:15px;max-width:680px}
+#view-agent>.panel{padding:clamp(18px,3vw,30px);border-radius:18px;background:#122219}
+#view-agent>.panel h3{font-size:21px;margin:0 0 8px}
+#view-agent>.panel>p{font-size:14px;max-width:760px}
+#agent-output{min-height:130px;max-height:42vh;background:#0b1710;border-color:#344c3a}
+#agent-input{font-size:15px;min-height:50px;padding:14px 16px;background:#0b1710;border-color:#49634f}
+#agent-form button{min-width:112px;min-height:50px;font-size:14px}
+.quick-prompts button{border-radius:999px;padding:9px 13px}
+#view-agent .panel button:not(.action){padding:11px 15px}
+#view-agent .hero button{font-size:13px;padding:12px 17px}
+#view-agent .panel:last-child{background:#101e16}
+#view-agent .panel:last-child h3{font-size:16px}
+#view-agent .panel:last-child p{font-size:12px}
+.setup-welcome{border-radius:20px;background:linear-gradient(120deg,#1b3828,#122219);padding:clamp(20px,4vw,38px)}
+.setup-step{border-radius:14px;padding:18px}
+.setup-step h3{font-size:16px}
+.setup-footer button{min-height:44px}
+button,.action{transition:transform .15s ease,background .15s ease}
+button:hover,.action:hover{transform:translateY(-1px)}
+@media(max-width:800px){
+ .sidebar{padding:10px 13px}
+ .brand-logo{width:150px}
+ main{padding:15px 13px 28px}
+ #view-agent .hero{padding:22px 18px}
+ #view-agent .hero h2{font-size:29px}
+ #view-agent>.panel{padding:17px 14px}
+ #agent-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+ #agent-form button{min-width:84px;padding:10px}
+ .quick-prompts{gap:6px}
+ .quick-prompts button{font-size:11px}
+ header{align-items:flex-start}
+}
