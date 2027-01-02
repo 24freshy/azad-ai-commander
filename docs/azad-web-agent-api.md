@@ -34,6 +34,9 @@ Create an API key in **Settings → AZAD API Keys** after signing in to Commande
 | GET | `/sessions` | read |
 | GET | `/workers` | read |
 | GET | `/analytics` | read |
+| POST | `/schedules` | operator |
+| GET | `/schedules` | read |
+| DELETE | `/schedules/:id` | operator |
 
 All task reads are scoped to the API key owner's account. Task event details are sanitized before persistence.
 
@@ -61,6 +64,22 @@ The browser worker only permits public HTTPS navigation and bounded read-only ex
 curl "$AZAD_API_BASE/tasks/TASK_ID" \
   -H "Authorization: Bearer $AZAD_API_KEY"
 ```
+
+## Create a recurring schedule
+
+```bash
+curl -X POST "$AZAD_API_BASE/schedules" \
+  -H "Authorization: Bearer $AZAD_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "taskType": "system_health_audit",
+    "payload": {},
+    "runAt": "2027-01-03T10:00:00Z",
+    "intervalMinutes": 60
+  }'
+```
+
+One-time schedules omit intervalMinutes. Recurring intervals are limited to 5 minutes through 30 days. Scheduled jobs run only while the Commander service is awake; a free-tier service may sleep and delay execution.
 
 ## Check usage
 
