@@ -451,7 +451,18 @@ app.post("/api/agent/chat", async (req,res) => {
   if (!agentRateLimit(req)) return res.status(429).json({ok:false,error:"Agent rate limit reached. Wait one minute."});
   const message = String(req.body?.message || "").trim().slice(0,2000);
   if (!message) return res.status(400).json({ok:false,error:"Enter a command for the Agent."});
-  const workflow = resolveCommanderWorkflow(message);\n  if (workflow) {\n    if (!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is not ready. The workflow was not queued."});\n    try { const workflowId=crypto.randomUUID(); const tasks=await agentRuntime.enqueueWorkflow(workflow,{workflowId,originalCommand:message}); return res.status(202).json({ok:true,provider:"Commander workflow planner",answer:"आपका पूरा सिस्टम audit दो coordinated tasks में बाँटकर persistent queue में भेज दिया है। Integration audit, health audit पूरा होने के बाद चलेगा।",workflow:{workflowId,tasks}}); }\n    catch(error) { return res.status(503).json({ok:false,error:"Commander workflow dispatch failed: "+error.message}); }\n  }\n  const routedTask = resolveCommanderTask(message);
+  const workflow = resolveCommanderWorkflow(message);
+  if (workflow) {
+    if (!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is not ready. The workflow was not queued."});
+    try {
+      const workflowId = crypto.randomUUID();
+      const tasks = await agentRuntime.enqueueWorkflow(workflow, {workflowId, originalCommand:message});
+      return res.status(202).json({ok:true,provider:"Commander workflow planner",answer:"आपका पूरा सिस्टम audit दो coordinated tasks में बाँटकर persistent queue में भेज दिया है। Integration audit, health audit पूरा होने के बाद चलेगा।",workflow:{workflowId,tasks}});
+    } catch (error) {
+      return res.status(503).json({ok:false,error:"Commander workflow dispatch failed: "+error.message});
+    }
+  }
+  const routedTask = resolveCommanderTask(message);
   if (routedTask) {
     if (!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is not ready. The command was not queued."});
     try {
