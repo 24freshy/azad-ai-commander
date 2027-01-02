@@ -238,3 +238,10 @@ test("schedule creation rejects invalid owner, past dates and unsafe recurrence 
  await assert.rejects(()=>runtime.createSchedule("owner@example.com","system_health_audit",{},new Date(Date.now()-120000).toISOString()),/runAt/);
  await assert.rejects(()=>runtime.createSchedule("owner@example.com","system_health_audit",{},new Date(Date.now()+120000).toISOString(),2),/interval/);
 });
+
+test("schedule payloads reject secret-like fields and excessive nesting",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;runtime.pool={query:async()=>({rows:[]})};
+ const runAt=new Date(Date.now()+120000).toISOString();
+ await assert.rejects(()=>runtime.createSchedule("owner@example.com","system_health_audit",{apiKey:"do-not-store"},runAt),/Sensitive credentials/);
+ await assert.rejects(()=>runtime.createSchedule("owner@example.com","system_health_audit",{deep:{a:{b:{c:{d:{e:{f:{g:"x"}}}}}}}},runAt),/nesting/);
+});
