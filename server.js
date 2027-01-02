@@ -6,6 +6,7 @@ const net = require("node:net");
 const { TokenVault } = require("./lib/token-vault");
 const { AgentRuntime, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
 const { resolveCommanderTask, resolveCommanderWorkflow } = require("./lib/command-router");
+const { runTinyFishAgent } = require("./lib/tinyfish-agent");
 const { PLANNER_SYSTEM_PROMPT, validatePlannerOutput } = require("./lib/ai-planner");
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -34,6 +35,7 @@ const integrations = [
   { id: "open_generative_ai", name: "Open Generative AI Media Service", provider: "Open Generative AI", required: ["OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY"], docs: "https://github.com/Anil-matcha/Open-Generative-AI" },
   { id: "sellbird", name: "Sellbird MCP Bridge", provider: "Sellbird", required: ["SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"], docs: "https://github.com/ethanplusai/sellbird" },
   { id: "moneyprinterturbo", name: "MoneyPrinterTurbo Video Engine", provider: "MoneyPrinterTurbo", required: ["MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY"], docs: "https://github.com/harry0703/MoneyPrinterTurbo" },
+  { id: "tinyfish_agent", name: "TinyFish Web Agent", provider: "TinyFish", required: ["TINYFISH_API_KEY"], docs: "https://docs.tinyfish.ai/tinyagent/tutorial" },
   { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
 ];
 const modules = [
@@ -45,7 +47,8 @@ const modules = [
   { id: "timesfm", name: "TimesFM Forecasting", status: "missing_worker_connection", description: "TimesFM 2.5 forecasting worker is not connected; no forecast inference is available." },
   { id: "youtube_skill_runner", name: "YouTube Agent Skill Runner", status: "not_installed", description: "The pinned isolated runner container is implemented and CI-tested; its worker host and encrypted Commander credentials are not yet configured." },
   { id: "open_generative_ai", name: "Open Generative AI", status: "missing_worker_connection", description: "The separate media studio has no authenticated service bridge connected." },
-  { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." }
+  { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." },
+  { id: "tinyfish_web_agent", name: "TinyFish Web Agent", status: "not_configured", description: "The guarded TinyFish adapter is implemented; API-key verification and an approved live run are still required." }
 ];
 const YOUTUBE_SKILL_REVISION = "e0ac1e7476e71bed780a6e2ae19a929e40146c87";
 const YOUTUBE_SKILL_TOOLS = ["hookscore", "scriptcheck", "title", "sourcekit", "deadair", "chapters", "retention", "shorts", "swipe"];
@@ -56,6 +59,7 @@ function integrationStatus(item) {
   const verified = item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED)
     : Object.hasOwn(googleScopeByIntegration, item.id) ? Boolean(googleAccount && googleTokens && googleScopes.includes(googleScopeByIntegration[item.id]))
     : item.id === "youtube_skill_pack" ? Boolean(runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED)
+    : item.id === "tinyfish_agent" ? Boolean(runtimeSecrets.TINYFISH_AGENT_TESTED)
     : item.id === "gemini" ? runtimeSecrets.AI_PROVIDER_TESTED === "gemini"
     : item.id === "groq" ? runtimeSecrets.AI_PROVIDER_TESTED === "groq"
     : item.id === "secure_vault" ? Boolean(vaultOperational) : false;
@@ -79,7 +83,7 @@ let vaultError = null;
 let runtimeSecrets = {};
 let agentRuntime = null;
 let agentRuntimeError = null;
-const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"]);
+const ALLOWED_SETUP_SECRETS = new Set(["TINYFISH_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN", "MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY", "TIMESFM_WORKER_URL", "TIMESFM_WORKER_API_KEY", "YOUTUBE_SKILL_RUNNER_URL", "YOUTUBE_SKILL_RUNNER_TOKEN", "OPEN_GENERATIVE_AI_BASE_URL", "OPEN_GENERATIVE_AI_API_KEY", "SELLBIRD_MCP_BRIDGE_URL", "SELLBIRD_AGENT_TOKEN"]);
 function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
@@ -379,6 +383,32 @@ app.post("/api/setup/secret", async (req,res) => {
     }
     res.json({ok:true,saved:true,key,storage:"encrypted_postgresql",message:"Credential encrypted and saved. Secret value is never returned."});
   } catch(error){res.status(503).json({ok:false,error:"Secure credential storage failed: "+error.message});}
+});
+app.post("/api/setup/test-tinyfish", async (req,res) => {
+  if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!rateLimit("tinyfish-setup",req,3,60000)) return res.status(429).json({ok:false,error:"TinyFish verification rate limit reached."});
+  if(!vaultOperational || !tokenVault) return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
+  const apiKey=secretValue("TINYFISH_API_KEY");
+  if(!apiKey) return res.status(400).json({ok:false,error:"Save TINYFISH_API_KEY in the encrypted setup vault first."});
+  try {
+    const response=await fetchWithRetry("https://agent.tinyfish.ai/v1/wallet",{method:"GET",headers:{"X-API-Key":apiKey,Accept:"application/json"}},{attempts:1,timeoutMs:10000});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok) throw Error(data.error?.message||data.message||"TinyFish credential verification failed ("+response.status+").");
+    const verifiedAt=new Date().toISOString();
+    await tokenVault.saveSecret("TINYFISH_AGENT_TESTED",verifiedAt);
+    runtimeSecrets.TINYFISH_AGENT_TESTED=verifiedAt;
+    res.json({ok:true,verified:true,provider:"TinyFish",verifiedAt,message:"TinyFish API authentication verified. No browser automation or wallet spend was started."});
+  } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"TinyFish verification failed.").slice(0,300)}); }
+});
+app.post("/api/integrations/tinyfish/run", requireGoogleSession, async (req,res) => {
+  if(!isSameOriginRequest(req)) return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!rateLimit("tinyfish-run",req,2,60000)) return res.status(429).json({ok:false,error:"TinyFish run limit reached. Wait one minute."});
+  if(!vaultOperational || !runtimeSecrets.TINYFISH_AGENT_TESTED) return res.status(409).json({ok:false,error:"Verify TinyFish API access in Connections before running the agent."});
+  if(req.body?.confirmCost !== true) return res.status(428).json({ok:false,error:"TinyFish browser automation may consume wallet balance. Explicit confirmCost:true is required for every run."});
+  try {
+    const result=await runTinyFishAgent({url:req.body?.url,goal:req.body?.goal,apiKey:secretValue("TINYFISH_API_KEY"),timeoutMs:120000});
+    res.json({ok:true,verified:true,...result});
+  } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"TinyFish run failed.").slice(0,500)}); }
 });
 let aiTestInFlight = null;
 app.post("/api/setup/test-ai", async (req,res) => {
@@ -791,7 +821,9 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-command
 function currentModules() {
   return modules.map(item => item.id === "youtube_skill_runner" && runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED
     ? { ...item, status: "ready", description: "Authenticated isolated runner verified against the pinned upstream revision and all nine allowlisted tools. Publishing remains disabled." }
-    : item);
+    : item.id === "tinyfish_web_agent" && runtimeSecrets.TINYFISH_AGENT_TESTED
+      ? { ...item, status: "ready_for_approved_runs", description: "TinyFish API authentication verified. Browser automation still requires explicit per-run cost approval." }
+      : item);
 }
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
