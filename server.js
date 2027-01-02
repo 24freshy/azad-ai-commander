@@ -1,6 +1,8 @@
 const express = require("express");
 const path = require("path");
 const crypto = require("crypto");
+const dns = require("node:dns").promises;
+const net = require("node:net");
 const { TokenVault } = require("./lib/token-vault");
 const { AgentRuntime, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
 const { resolveCommanderTask, resolveCommanderWorkflow } = require("./lib/command-router");
@@ -44,12 +46,15 @@ const modules = [
   { id: "open_generative_ai", name: "Open Generative AI", status: "missing_worker_connection", description: "The separate media studio has no authenticated service bridge connected." },
   { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." }
 ];
+const YOUTUBE_SKILL_REVISION = "e0ac1e7476e71bed780a6e2ae19a929e40146c87";
+const YOUTUBE_SKILL_TOOLS = ["hookscore", "scriptcheck", "title", "sourcekit", "deadair", "chapters", "retention", "shorts", "swipe"];
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(secretValue(key)));
   const googleScopes = String(googleTokens?.scope || "").split(/\s+/).filter(Boolean);
   const googleScopeByIntegration = { youtube: "https://www.googleapis.com/auth/youtube.readonly", youtube_analytics: "https://www.googleapis.com/auth/yt-analytics.readonly", search_console: "https://www.googleapis.com/auth/webmasters.readonly" };
   const verified = item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED)
     : Object.hasOwn(googleScopeByIntegration, item.id) ? Boolean(googleAccount && googleTokens && googleScopes.includes(googleScopeByIntegration[item.id]))
+    : item.id === "youtube_skill_pack" ? Boolean(runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED)
     : item.id === "gemini" ? runtimeSecrets.AI_PROVIDER_TESTED === "gemini"
     : item.id === "groq" ? runtimeSecrets.AI_PROVIDER_TESTED === "groq"
     : item.id === "secure_vault" ? Boolean(vaultOperational) : false;
@@ -402,6 +407,75 @@ app.post("/api/setup/test-ai", async (req,res) => {
   } finally { aiTestInFlight=null; }
 });
 
+function isPrivateWorkerAddress(address, family) {
+  if (family === 4) {
+    const octets = address.split(".").map(Number);
+    const [a,b,c] = octets;
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && c === 0) ||
+      (a === 192 && b === 0 && c === 2) || (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113) || a >= 224;
+  }
+  const value = address.toLowerCase().split("%")[0];
+  if (value.startsWith("::ffff:")) return isPrivateWorkerAddress(value.slice(7), 4);
+  return value === "::" || value === "::1" || value.startsWith("fc") || value.startsWith("fd") ||
+    /^fe[89ab]/.test(value) || value.startsWith("ff");
+}
+async function validateExternalWorkerUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { throw new Error("Runner URL must be a valid HTTPS URL."); }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("Runner URL must use HTTPS and cannot contain credentials, query parameters or fragments.");
+  const host = url.hostname.toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || net.isIP(host)) throw new Error("Runner URL must use a public DNS hostname.");
+  const resolved = await dns.lookup(host, { all: true, verbatim: true });
+  if (!resolved.length || resolved.some(item => isPrivateWorkerAddress(item.address, item.family))) throw new Error("Runner hostname resolves to a non-public network address.");
+  return url;
+}
+let youtubeSkillTestInFlight = null;
+app.post("/api/integrations/youtube-skill/test", async (req, res) => {
+  if (!isSameOriginRequest(req)) return res.status(403).json({ ok: false, error: "Same-origin request required." });
+  if (!hasGoogleSession(req)) return res.status(401).json({ ok: false, error: "Authenticated Commander session required." });
+  if (!rateLimit("youtube-skill-test", req, 5, 60000)) return res.status(429).json({ ok: false, error: "YouTube Skill runner test limit reached." });
+  if (!vaultOperational || !tokenVault) return res.status(503).json({ ok: false, error: "Encrypted PostgreSQL vault is not operational." });
+  const base = secretValue("YOUTUBE_SKILL_RUNNER_URL");
+  const token = secretValue("YOUTUBE_SKILL_RUNNER_TOKEN");
+  if (!base || !token) return res.status(409).json({ ok: false, configured: false, error: "YouTube Skill runner URL and token are not configured." });
+  if (youtubeSkillTestInFlight) {
+    const shared = await youtubeSkillTestInFlight;
+    return res.status(shared.status).json(shared.body);
+  }
+  youtubeSkillTestInFlight = (async () => {
+    try {
+      const url = await validateExternalWorkerUrl(base);
+      url.pathname = "/health";
+      url.search = "";
+      url.hash = "";
+      const response = await fetchWithRetry(url.toString(), {
+        method: "GET",
+        redirect: "error",
+        headers: { Authorization: "Bearer " + token, Accept: "application/json" }
+      }, { attempts: 2, timeoutMs: 8000 });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Runner health check failed (" + response.status + ").");
+      if (data.service !== "youtube-agent-skill-runner" || data.revision !== YOUTUBE_SKILL_REVISION) throw new Error("Runner identity or pinned upstream revision did not match.");
+      const available = Array.isArray(data.tools) ? data.tools : [];
+      const missing = YOUTUBE_SKILL_TOOLS.filter(tool => !available.includes(tool));
+      if (missing.length) throw new Error("Runner is missing required tools: " + missing.join(", "));
+      const verifiedAt = new Date().toISOString();
+      await tokenVault.saveSecret("YOUTUBE_SKILL_RUNNER_TESTED", verifiedAt);
+      runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED = verifiedAt;
+      return { status: 200, body: { ok: true, verified: true, provider: "YouTube Agent Skill Runner", revision: YOUTUBE_SKILL_REVISION, tools: YOUTUBE_SKILL_TOOLS, verifiedAt, message: "Authenticated runner identity, pinned revision and all nine tools verified. Publishing remains disabled." } };
+    } catch (error) {
+      return { status: 502, body: { ok: false, verified: false, error: error.message } };
+    }
+  })();
+  try {
+    const result = await youtubeSkillTestInFlight;
+    return res.status(result.status).json(result.body);
+  } finally { youtubeSkillTestInFlight = null; }
+});
+
 let apifyTestInFlight=null;
 app.post("/api/integrations/apify/test",async(req,res)=>{
   if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});
@@ -659,11 +733,16 @@ app.post("/api/commander/workflows",async(req,res)=>{if(!isSameOriginRequest(req
 app.post("/api/commander/tasks/:taskId/retry",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-task-actions",req,10,60000))return res.status(429).json({ok:false,error:"Task action limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{return res.json({ok:true,task:await agentRuntime.retryTask(req.params.taskId),message:"Failed task returned to the queue."});}catch(e){return res.status(409).json({ok:false,error:e.message});}});
 app.post("/api/commander/tasks/:taskId/cancel",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-task-actions",req,10,60000))return res.status(429).json({ok:false,error:"Task action limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const task=await agentRuntime.cancelTask(req.params.taskId);return res.json({ok:true,task,message:task.status==="cancel_requested"?"Cancellation requested; the active handler will stop cooperatively.":"Queued task cancelled."});}catch(e){return res.status(409).json({ok:false,error:e.message});}});
 app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), agentRuntime: Boolean(agentRuntime), timestamp: new Date().toISOString() }));
+function currentModules() {
+  return modules.map(item => item.id === "youtube_skill_runner" && runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED
+    ? { ...item, status: "ready", description: "Authenticated isolated runner verified against the pinned upstream revision and all nine allowlisted tools. Publishing remains disabled." }
+    : item);
+}
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
-  res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, vault: vaultStatus(), summary: { total: statuses.length, configured: statuses.filter(x => x.verified || x.status === "credentials_present").length, pending: statuses.filter(x => !x.verified).length } });
+  res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules: currentModules(), integrations: statuses, vault: vaultStatus(), summary: { total: statuses.length, configured: statuses.filter(x => x.verified || x.status === "credentials_present").length, pending: statuses.filter(x => !x.verified).length } });
 });
-app.get("/api/modules", (_req, res) => res.json({ modules }));
+app.get("/api/modules", (_req, res) => res.json({ modules: currentModules() }));
 app.get("/api/integrations", (_req, res) => res.json({ integrations: integrations.map(integrationStatus) }));
 app.get("/api/config/requirements", (_req, res) => res.json({ note: "Set secrets in Render Environment. Secret values are never returned by this API.", integrations: integrations.map(({id,name,provider,required,docs}) => ({id,name,provider,required,docs})) }));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
