@@ -62,3 +62,5 @@ test("running task cancellation requests cooperative abort through its active co
  const result=await runtime.cancelTask("running-task");
  assert.equal(result.status,"cancel_requested");assert.equal(result.cancellation,"cooperative");assert.equal(controller.signal.aborted,true);
 });
+
+test("startup recovers dead-letter tasks when their executor becomes available",async()=>{const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",handlers:{security_audit:async()=>({ok:true})},logger:{error(){}}});const calls=[];runtime.pool={query:async(sql,params)=>{calls.push({sql,params});return {rowCount:0,rows:[]};}};const result=await runtime.initialize();assert.equal(result.activeAgents,6);const recovery=calls.find(x=>x.sql.includes("Recovered automatically after executor became available."));assert.ok(recovery);assert.deepEqual(recovery.params[0],["security_audit"]);assert.equal(runtime.initialized,true);});
