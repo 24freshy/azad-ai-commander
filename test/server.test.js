@@ -321,11 +321,11 @@ test("Commander re-verifies a previously configured browser worker after restart
   const fs = require("node:fs");
   const source = fs.readFileSync(require.resolve("../server"), "utf8");
   const startup = source.slice(source.indexOf("async function initializeAgentRuntime"));
-  assert.match(startup, /runtimeSecrets\\.AZAD_WEB_AGENT_WORKER_TESTED/);
-  assert.match(startup, /health\\.service!==\"azad-ai-web-agent-worker\"/);
-  assert.match(startup, /Authorization:.*workerToken/);
+  assert.ok(startup.includes("runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED"));
+  assert.ok(startup.includes('health.service!=="azad-ai-web-agent-worker"'));
+  assert.ok(startup.includes('Authorization:"Bearer "+workerToken'));
   assert.ok(startup.includes('pathname="/v1/run"'));
-  assert.match(startup, /await runtime\\.setWebAgentOperational\\(true\\)/);
-  assert.match(startup, /await runtime\\.setWebAgentOperational\\(false\\)/);
+  assert.ok(startup.includes("await runtime.setWebAgentOperational(true)"));
+  assert.ok(startup.includes("await runtime.setWebAgentOperational(false)"));
   assert.ok(startup.indexOf("setWebAgentOperational(true)") < startup.indexOf("runtime.start()"));
 });
