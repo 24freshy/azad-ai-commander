@@ -70,6 +70,10 @@ function createPinnedConnectProxy() {
           upstream.setTimeout(15000, () => upstream.destroy(new Error("Upstream connection timed out.")));
           upstream.once("connect", () => {
             if (socket.destroyed) { upstream.destroy(); return; }
+            // Timeouts protect connection establishment only; do not kill idle,
+            // otherwise healthy HTTPS keep-alive tunnels after they are connected.
+            upstream.setTimeout(0);
+            socket.setTimeout(0);
             socket.write("HTTP/1.1 200 Connection Established\r\nProxy-Agent: AZAD-Web-Agent\r\n\r\n");
             if (request.head.length) upstream.write(request.head);
             upstream.pipe(socket);
