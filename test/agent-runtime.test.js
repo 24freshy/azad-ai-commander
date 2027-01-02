@@ -126,3 +126,14 @@ test("worker concurrency is capped to a safe range",()=>{
  assert.equal(low.maxConcurrency,2);
  assert.equal(high.maxConcurrency,4);
 });
+
+test("agent execution history is scoped to one agent and limits are bounded",async()=>{
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",logger:{error(){}}});
+ runtime.initialized=true;let captured;
+ runtime.pool={query:async(sql,params)=>{captured={sql,params};return {rows:[{run_id:"run-1",agent_id:params[0],status:"completed"}]};}};
+ const rows=await runtime.listAgentRuns("web_research",500);
+ assert.equal(rows[0].agent_id,"web_research");
+ assert.match(captured.sql,/WHERE r.agent_id=\$1/);
+ assert.deepEqual(captured.params,["web_research",100]);
+ await assert.rejects(()=>runtime.listAgentRuns(""),/Agent ID is required/);
+});
