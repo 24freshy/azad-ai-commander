@@ -5,3 +5,19 @@ test("retry delay grows exponentially and is capped",()=>{assert.equal(retryDela
 test("workflow planner validates task types and dependency graphs",()=>{const plan=validateWorkflow([{id:"audit",taskType:"system_health_audit"},{id:"connections",taskType:"integration_audit",dependsOn:["audit"]}]);assert.equal(plan.length,2);assert.deepEqual(plan[1].dependsOn,["audit"]);assert.throws(()=>validateWorkflow([{id:"x",taskType:"system_health_audit",dependsOn:["y"]}]),/unknown or identical/);assert.throws(()=>validateWorkflow([{id:"x",taskType:"system_health_audit",dependsOn:["y"]},{id:"y",taskType:"integration_audit",dependsOn:["x"]}]),/cycles/);assert.throws(()=>validateWorkflow([{id:"x",taskType:"shell_command"}]),/Unsupported task type/);});
 
 test("natural-language full audit creates a dependency-aware workflow",()=>{const {resolveCommanderWorkflow}=require("../lib/command-router");const plan=resolveCommanderWorkflow("पूरे सिस्टम की जाँच करें");assert.equal(plan.length,2);assert.equal(plan[0].taskType,"system_health_audit");assert.deepEqual(plan[1].dependsOn,["system"]);assert.equal(resolveCommanderWorkflow("hello"),null);assert.equal(resolveCommanderWorkflow("Build full autonomy for AZAD AI COMMANDER").length,2);assert.equal(resolveCommanderWorkflow("Complete digital operations").length,2);});
+
+const {extractJson,validatePlannerOutput}=require("../lib/ai-planner");
+test("structured planner accepts only implemented workflow task types",()=>{
+ const parsed=validatePlannerOutput('{"intent":"workflow","reason":"audit","steps":[{"id":"health","taskType":"system_health_audit"},{"id":"integrations","taskType":"integration_audit","dependsOn":["health"]}]}');
+ assert.equal(parsed.intent,"workflow");assert.equal(parsed.steps.length,2);
+ assert.throws(()=>validatePlannerOutput('{"intent":"workflow","steps":[{"id":"publish","taskType":"youtube_publish"}]}'),/Unsupported task type/);
+});
+test("structured planner fails closed on malformed JSON, unknown intents and dependency cycles",()=>{
+ assert.throws(()=>extractJson("not json"),/no JSON object/);
+ assert.throws(()=>validatePlannerOutput('{"intent":"execute"}'),/invalid intent/);
+ assert.throws(()=>validatePlannerOutput({intent:"workflow",steps:[{id:"a",taskType:"system_health_audit",dependsOn:["b"]},{id:"b",taskType:"integration_audit",dependsOn:["a"]}]}),/cycles/);
+});
+test("structured planner treats unsupported requests as non-executable",()=>{
+ const parsed=validatePlannerOutput({intent:"unsupported",reason:"Publishing permission is not implemented."});
+ assert.equal(parsed.intent,"unsupported");assert.deepEqual(parsed.steps,[]);
+});
