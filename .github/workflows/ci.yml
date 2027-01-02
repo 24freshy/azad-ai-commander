@@ -45,6 +45,7 @@ jobs:
       - name: Validate encrypted PostgreSQL backup runner
         run: |
           node --check backup/run.js
+          node --check backup/decrypt.js
           node -e 'const { encryptionKey } = require("./backup/run"); process.env.BACKUP_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; if (encryptionKey().length !== 32) process.exit(1)'
       - name: Build isolated PostgreSQL backup image
         run: |
