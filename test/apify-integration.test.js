@@ -12,6 +12,8 @@ test("Apify integration is registered and token is accepted only by encrypted se
  assert.match(source,/api\.apify\.com\/v2\/users\/me/);
  assert.match(source,/Encrypted PostgreSQL vault is not operational/);
  assert.match(source,/status: verified \? "verified"/);
+ assert.match(source,/googleScopeByIntegration/);
+ assert.match(source,/AI_PROVIDER_TESTED === "groq"/);
 });
 test("Apify settings can save token and verify account without exposing token",()=>{
  assert.match(html,/id="apify-api-token"/);
