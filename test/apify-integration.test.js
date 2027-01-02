@@ -24,7 +24,7 @@ test("Apify settings can save token and verify account without exposing token",(
 test("Research Agent activates only its tested read-only Apify Store discovery capability",()=>{
  const runtime=fs.readFileSync(require.resolve("../lib/agent-runtime"),"utf8");
  assert.match(runtime,/apify_actor_discovery/);
- assert.match(runtime,/apify:store\\.read/);
+ assert.match(runtime,/apify:store\.read/);
  assert.match(runtime,/execution remains approval-gated/);
  assert.doesNotMatch(runtime,/apify_data_extraction/);
 });
