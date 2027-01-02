@@ -41,3 +41,23 @@ jobs:
             -d '{"tool":"hookscore","input":{"hook":"Why do viewers leave before thirty seconds?"}}' \
             http://127.0.0.1:8080/v1/run >/tmp/runner-result.json
           python -c 'import json; d=json.load(open("/tmp/runner-result.json")); assert d["ok"] is True and d["tool"] == "hookscore" and d["result"]'
+
+      - name: Validate independent browser worker syntax
+        run: node --check workers/web-agent/server.js
+      - name: Build independent Playwright browser worker
+        run: docker build -t azad-ai-web-agent:ci workers/web-agent
+      - name: Smoke-test independent browser worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="azad-web-agent-ci-token-0123456789abcdef"
+          docker run -d --init --ipc=host --name azad-web-agent-ci --cap-add=SYS_ADMIN -e WEB_AGENT_WORKER_TOKEN="$token" -p 8090:8090 azad-ai-web-agent:ci
+          trap 'docker rm -f azad-web-agent-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8090/health >/tmp/web-agent-health.json; then break; fi
+            sleep 1
+          done
+          python -c 'import json; d=json.load(open("/tmp/web-agent-health.json")); assert d["ok"] is True and d["service"] == "azad-ai-web-agent-worker" and d["browser"] == "playwright-chromium"'
+          code=$(curl -sS -o /tmp/web-agent-result.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"url":"https://example.com","goal":"Extract the page title and headings"}' http://127.0.0.1:8090/v1/run)
+          test "$code" = "200"
+          python -c 'import json; d=json.load(open("/tmp/web-agent-result.json")); assert d["ok"] is True and d["status"] == "completed" and "Example Domain" in d["result"]["title"]'
