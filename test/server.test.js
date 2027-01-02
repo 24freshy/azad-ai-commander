@@ -177,6 +177,32 @@ test("AI setup client automatically tests after saving and preserves actionable 
   assert.match(source, /AI connection test असफल/);
 });
 
+test("Oracle Object Storage verification requires same-origin and authenticated Commander session", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const crossOrigin = await fetch(base + "/api/integrations/oracle-object-storage/test", { method: "POST" });
+  assert.equal(crossOrigin.status, 403);
+  const unauthenticated = await fetch(base + "/api/integrations/oracle-object-storage/test", {
+    method: "POST",
+    headers: { Origin: "https://127.0.0.1:" + server.address().port, "Content-Type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(unauthenticated.status, 401);
+  const body = await unauthenticated.json();
+  assert.equal(body.ok, false);
+  assert.equal(JSON.stringify(body).includes("OCI_OBJECT_STORAGE_SECRET_KEY"), false);
+});
+
+test("Oracle Object Storage setup form and connection verification are wired without exposing credentials", () => {
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  assert.match(source, /oracle-connection-form/);
+  assert.match(source, /OCI_OBJECT_STORAGE_SECRET_KEY/);
+  assert.match(source, /api\/integrations\/oracle-object-storage\/test/);
+  assert.match(source, /Save securely &amp; Test Oracle Connection/);
+});
+
 test("YouTube Skill runner verification requires a same-origin authenticated Commander session", async (t) => {
   const server = app.listen(0);
   t.after(() => new Promise((resolve) => server.close(resolve)));
