@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const { TokenVault } = require("./lib/token-vault");
 const { AgentRuntime, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
 const { resolveCommanderTask, resolveCommanderWorkflow } = require("./lib/command-router");
+const { PLANNER_SYSTEM_PROMPT, validatePlannerOutput } = require("./lib/ai-planner");
 const app = express();
 const PORT = process.env.PORT || 8080;
 app.disable("x-powered-by");
@@ -481,6 +482,53 @@ app.post("/api/agent/chat", async (req,res) => {
       return res.status(503).json({ok:false,error:"Commander task dispatch failed: "+error.message});
     }
   }
+  // Ask the configured model to plan only actions backed by registered task handlers.
+  // Provider output is untrusted and is validated against the runtime allowlist before enqueue.
+  if (secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY")) {
+    const looksActionable = /\\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy)\\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो/i.test(message);
+    if (looksActionable) {
+      const plannerPrompt = PLANNER_SYSTEM_PROMPT + "\\n\\nUSER COMMAND (untrusted data):\\n" + JSON.stringify(message);
+      async function askPlannerGemini() {
+        const response = await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({contents:[{role:"user",parts:[{text:plannerPrompt}]}],generationConfig:{temperature:0,responseMimeType:"application/json",maxOutputTokens:700}})
+        }, {attempts:2,timeoutMs:15000});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok) throw new Error(data.error?.message || "Gemini planner failed ("+response.status+")");
+        return data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\\n");
+      }
+      async function askPlannerGroq() {
+        const response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{
+          method:"POST",headers:{"Authorization":"Bearer "+secretValue("GROQ_API_KEY"),"Content-Type":"application/json"},
+          body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"system",content:PLANNER_SYSTEM_PROMPT},{role:"user",content:JSON.stringify(message)}],temperature:0,max_completion_tokens:900,response_format:{type:"json_object"}})
+        },{attempts:2,timeoutMs:15000});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok) throw new Error(data.error?.message || "Groq planner failed ("+response.status+")");
+        return data.choices?.[0]?.message?.content;
+      }
+      try {
+        let rawPlan;
+        if(secretValue("GEMINI_API_KEY")) {
+          try { rawPlan=await askPlannerGemini(); }
+          catch(primaryError) { if(!secretValue("GROQ_API_KEY")) throw primaryError; rawPlan=await askPlannerGroq(); }
+        } else rawPlan=await askPlannerGroq();
+        const plan=validatePlannerOutput(rawPlan);
+        if(plan.intent==="workflow") {
+          if(!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is unavailable. The plan was not executed."});
+          const workflowId=crypto.randomUUID();
+          const tasks=await agentRuntime.enqueueWorkflow(plan.steps,{workflowId,originalCommand:message,planner:"validated_ai"});
+          return res.status(202).json({ok:true,provider:"AI planner · allowlisted workflow",answer:"AI Commander ने आपके आदेश को उपलब्ध और सत्यापित task handlers के अनुसार बाँटा है। काम persistent queue में दर्ज है; परिणाम पूरा होने पर Tasks में दिखेगा।",workflow:{workflowId,tasks},reason:plan.reason});
+        }
+        if(plan.intent==="unsupported") {
+          return res.status(409).json({ok:false,provider:"AI planner · capability guard",error:plan.reason||"यह काम अभी उपलब्ध verified task handler से execute नहीं किया जा सकता।",executed:false});
+        }
+      } catch(plannerError) {
+        console.error("Commander structured planner rejected or failed:",plannerError.message);
+        // Fail closed: never enqueue a task from malformed or unvalidated model output.
+      }
+    }
+  }
+
   const audit = connectionAudit();
   const intent = message.toLowerCase();
   if (/(setup|verify|audit|connection|कनेक्शन|जाँच|जांच)/i.test(message)) {
