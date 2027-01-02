@@ -1,9 +1,9 @@
 "use strict";
 const express = require("express");
-const dns = require("node:dns").promises;
 const net = require("node:net");
 const crypto = require("node:crypto");
 const { chromium } = require("playwright");
+const { createPinnedConnectProxy, resolvePublicIPv4 } = require("./public-connect-proxy");
 
 const app = express();
 app.disable("x-powered-by");
@@ -12,32 +12,16 @@ const PORT = Number(process.env.PORT || 8090);
 const TOKEN = process.env.WEB_AGENT_WORKER_TOKEN || "";
 const MAX_TIMEOUT = 60000;
 
-function isPrivateIPv4(ip) {
-  const p = ip.split(".").map(Number);
-  return p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255) ||
-    p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] >= 224 ||
-    (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168) || (p[0] === 100 && p[1] >= 64 && p[1] <= 127);
-}
-function isPrivateIPv6(ip) {
-  const x = ip.toLowerCase().split("%")[0];
-  return x === "::" || x === "::1" || x.startsWith("fc") || x.startsWith("fd") ||
-    /^fe[89ab]/.test(x) || x.startsWith("::ffff:") || x.startsWith("2001:db8:");
-}
 async function validatePublicHttps(value) {
   let u;
   try { u = new URL(String(value || "")); } catch { throw new Error("A valid public HTTPS URL is required."); }
   if (u.protocol !== "https:" || u.username || u.password || !u.hostname ||
-      u.hostname === "localhost" || u.hostname.endsWith(".localhost") ||
-      u.hostname.endsWith(".local") || u.hostname.endsWith(".internal")) {
-    throw new Error("Only public HTTPS URLs are allowed.");
+      (u.port && u.port !== "443") || u.hostname === "localhost" ||
+      u.hostname.endsWith(".localhost") || u.hostname.endsWith(".local") ||
+      u.hostname.endsWith(".internal")) {
+    throw new Error("Only public HTTPS URLs on port 443 are allowed.");
   }
-  const literal = net.isIP(u.hostname);
-  if (literal && (literal === 4 ? isPrivateIPv4(u.hostname) : isPrivateIPv6(u.hostname))) throw new Error("Private IP targets are blocked.");
-  const records = literal ? [{ address: u.hostname }] : await dns.lookup(u.hostname, { all: true, verbatim: true });
-  if (!records.length || records.some(r => net.isIP(r.address) === 4 ? isPrivateIPv4(r.address) : isPrivateIPv6(r.address))) {
-    throw new Error("Target resolves to a private or restricted network address.");
-  }
+  await resolvePublicIPv4(u.hostname);
   return u.toString();
 }
 function authenticate(req,res,next) {
@@ -56,9 +40,11 @@ app.post("/v1/run", authenticate, async (req,res) => {
   try { target=await validatePublicHttps(req.body?.url); } catch(e) { return res.status(400).json({ok:false,error:e.message}); }
   const timeout=Math.max(5000,Math.min(MAX_TIMEOUT,Number(req.body?.timeoutMs)||30000));
   const started=Date.now();
-  let browser;
+  let browser, proxy;
   try {
-    browser=await chromium.launch({headless:true,args:["--disable-dev-shm-usage"]});
+    proxy=createPinnedConnectProxy();
+    const proxyPort=await proxy.listen();
+    browser=await chromium.launch({headless:true,proxy:{server:"http://127.0.0.1:"+proxyPort},args:["--disable-dev-shm-usage"]});
     const context=await browser.newContext({serviceWorkers:"block"});
     const page=await context.newPage();
     page.setDefaultTimeout(Math.min(timeout,15000));
@@ -82,6 +68,9 @@ app.post("/v1/run", authenticate, async (req,res) => {
     return res.json({ok:true,taskId:crypto.randomUUID(),status:"completed",result:{url:finalUrl,title,goal,headings:headings.slice(0,100),links,text,...(screenshot?{screenshotBase64:screenshot.toString("base64")}: {})},durationMs:Date.now()-started,completedAt:new Date().toISOString()});
   } catch(e) {
     return res.status(502).json({ok:false,status:"failed",error:String(e.message||e).slice(0,500),durationMs:Date.now()-started});
-  } finally { if(browser) await browser.close().catch(()=>{}); }
+  } finally {
+    if(browser) await browser.close().catch(()=>{});
+    if(proxy) await proxy.close().catch(()=>{});
+  }
 });
 app.listen(PORT,"0.0.0.0",()=>console.log("AZAD AI Web Agent worker listening on "+PORT));
