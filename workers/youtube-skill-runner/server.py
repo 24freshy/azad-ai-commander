@@ -59,9 +59,9 @@ def build_command(tool, data, work):
             args += ["--heading", bounded_text(data["heading"], "heading")]
         args += ["--json"]
     elif tool == "deadair":
-        args += [put("transcript", ".srt"), "--floor", str(max(0.1, min(3.0, float(data.get("floor", 0.45)))), "--json"]
+        args += [put("transcript", ".srt"), "--floor", str(max(0.1, min(3.0, float(data.get("floor", 0.45))))), "--json"]
     elif tool == "chapters":
-        args += [put("transcript", ".srt"), "--target", str(max(3, min(20, int(data.get("target", 7)))), "--json"]
+        args += [put("transcript", ".srt"), "--target", str(max(3, min(20, int(data.get("target", 7))))), "--json"]
     elif tool == "retention":
         args += [put("csv", ".csv")]
         if data.get("transcript") is not None:
@@ -74,7 +74,7 @@ def build_command(tool, data, work):
                  "--min", str(max(5, min(120, float(data.get("min_seconds", 20))))),
                  "--max", str(max(10, min(180, float(data.get("max_seconds", 55))))), "--json"]
     elif tool == "swipe":
-        args += [put("channel_json", ".json"), "--min", str(max(1, min(20, float(data.get("min", 1.5)))), "--json"]
+        args += [put("channel_json", ".json"), "--min", str(max(1, min(20, float(data.get("min", 1.5))))), "--json"]
     return args
 
 class Handler(BaseHTTPRequestHandler):
@@ -121,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
                     parsed = json.loads(output)
                 except Exception:
                     parsed = {"text": output.strip()}
-                self.send_json(200 if result.returncode in (0, 1) and tool == "scriptcheck" or result.returncode == 0 else 422,
+                self.send_json(200 if (result.returncode == 0 or (tool == "scriptcheck" and result.returncode == 1)) else 422,
                                {"ok": result.returncode == 0, "tool": tool, "exitCode": result.returncode, "result": parsed, "stderr": error or None})
         except subprocess.TimeoutExpired:
             self.send_json(504, {"ok": False, "error": "Tool execution timed out."})
