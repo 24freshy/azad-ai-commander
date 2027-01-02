@@ -43,7 +43,6 @@ test("persistent scheduler covers health, AI providers and integrations without 
  assert.ok(SCHEDULED_JOBS.every(job=>TASK_DEFINITIONS[job.type]&&job.priority>=1&&job.priority<=100));
 });
 
-const {AgentRuntime}=require("../lib/agent-runtime");
 test("enqueue deduplicates repeated idempotency keys and returns the original task",async()=>{
  const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",logger:{error(){}}});
  runtime.initialized=true;
@@ -152,5 +151,5 @@ test("workflow status aggregates persisted step states and rejects unknown IDs",
  assert.equal(workflow.counts.completed,1);
  assert.equal(workflow.counts.running,1);
  assert.deepEqual(workflow.tasks.map(x=>x.step_id),["health","integrations"]);
- assert.throws(()=>runtime.getWorkflow("bad"),/valid workflow ID/);
+ await assert.rejects(()=>runtime.getWorkflow("bad"),/valid workflow ID/);
 });
