@@ -73,3 +73,33 @@ async function loadGmailInbox(){
  finally{if(button)button.disabled=false}
 }
 bind('gmail-refresh','click',loadGmailInbox);
+
+
+document.addEventListener('DOMContentLoaded',()=>{
+ const token=$('web-agent-worker-token'),status=$('web-agent-status');
+ const workerUrl='https://azad-ai-web-agent-worker.onrender.com';
+ const show=(message)=>{if(status)status.textContent=message};
+ $('web-agent-save')?.addEventListener('click',async()=>{
+  const value=token?.value.trim()||'';
+  if(value.length<32){show('Render में कम-से-कम 32 characters का strong token बनाएँ और यहाँ डालें।');return;}
+  const button=$('web-agent-save');if(button)button.disabled=true;
+  try{
+   for(const [key,secret] of [['AZAD_WEB_AGENT_WORKER_URL',workerUrl],['AZAD_WEB_AGENT_WORKER_TOKEN',value]]){
+    const r=await fetch('/api/setup/secret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value:secret})});
+    const d=await r.json();if(!r.ok)throw Error(d.error||'Secure save failed');
+   }
+   token.value='';show('Worker URL और token encrypted PostgreSQL vault में save हो गए। अब Verify browser & queue दबाएँ।');
+  }catch(e){show('Save failed: '+e.message);}
+  finally{if(button)button.disabled=false;}
+ });
+ $('web-agent-test')?.addEventListener('click',async()=>{
+  const button=$('web-agent-test');if(button)button.disabled=true;show('Worker identity, authenticated Playwright browser और Commander queue जाँचे जा रहे हैं…');
+  try{
+   const r=await fetch('/api/integrations/azad-web-agent/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   const d=await r.json();if(!r.ok){if(r.status===401)throw Error('पहले Commander में Connect Google करके sign in करें, फिर verification दोबारा चलाएँ।');throw Error(d.error||'Verification failed');}
+   show('Verified: '+d.browser+' · '+d.smokeTest.url+' · '+d.smokeTest.title+' · '+d.smokeTest.durationMs+' ms. Browser Agent अब read-only queue tasks के लिए active है।');
+   await core();await agentInit();
+  }catch(e){show('Verification pending: '+e.message);}
+  finally{if(button)button.disabled=false;}
+ });
+});
