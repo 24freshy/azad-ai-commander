@@ -3,7 +3,7 @@ services:
     build:
       context: ../youtube-skill-runner
       dockerfile: Dockerfile
-    image: azad-youtube-skill-runner: e0ac1e7476e71bed780a6e2ae19a929e40146c87
+    image: azad-youtube-skill-runner:e0ac1e7476e71bed780a6e2ae19a929e40146c87
     container_name: azad-youtube-skill-runner
     restart: unless-stopped
     environment:
