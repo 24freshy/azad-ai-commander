@@ -48,7 +48,7 @@ function safeEqual(a,b) {
   const x=Buffer.from(String(a||"")), y=Buffer.from(String(b||""));
   return x.length===y.length && crypto.timingSafeEqual(x,y);
 }
-app.get("/health", (_req,res)=>res.json({ok:true,service:"azad-ai-web-agent-worker",browser:"playwright-chromium"}));
+app.get("/health", (_req,res)=>res.json({ok:true,service:"azad-ai-web-agent-worker",browser:"playwright-chromium",authenticationConfigured:Boolean(TOKEN)}));
 app.post("/v1/run", authenticate, async (req,res) => {
   const goal=String(req.body?.goal||"").trim();
   if (goal.length<5 || goal.length>3000) return res.status(400).json({ok:false,error:"Goal must contain 5–3000 characters."});
