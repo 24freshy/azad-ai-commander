@@ -29,39 +29,65 @@ async function resolvePublicIPv4(hostname) {
   if (!records.length || records.some(r => !isPublicIPv4(r.address))) throw new Error("Target resolves to a private or restricted IPv4 address.");
   return records[0].address;
 }
+function parseConnectRequest(buffer) {
+  const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || "");
+  const end = data.indexOf("\r\n\r\n");
+  if (end < 0) return null;
+  const header = data.subarray(0, end).toString("latin1");
+  const line = header.split("\r\n", 1)[0];
+  const match = /^CONNECT ([^ ]+) HTTP\/1\.[01]$/i.exec(line);
+  if (!match) return { error: true };
+  const authority = match[1];
+  const split = authority.lastIndexOf(":");
+  if (split < 1) return { error: true };
+  const hostname = authority.slice(0, split).replace(/^\[|\]$/g, "");
+  const port = Number(authority.slice(split + 1));
+  if (!hostname || hostname.includes(":") || /[\s/?#@]/.test(hostname) || port !== 443) return { error: true };
+  return { hostname, port, head: data.subarray(end + 4) };
+}
 function createPinnedConnectProxy() {
   const server = net.createServer(socket => {
-    socket.once("data", async first => {
-      const line = first.toString("latin1").split("\r\n", 1)[0];
-      const match = /^CONNECT ([^ ]+) HTTP\/1\.[01]$/i.exec(line);
-      if (!match) { socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
-      const authority = match[1];
-      const split = authority.lastIndexOf(":");
-      const hostname = authority.slice(0, split).replace(/^\[|\]$/g, "");
-      const port = Number(authority.slice(split + 1));
-      if (split < 1 || port !== 443 || hostname.includes(":")) {
-        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return;
-      }
-      let upstream;
-      try {
-        const address = await resolvePublicIPv4(hostname);
-        upstream = net.connect({host:address, port:443});
-        upstream.setTimeout(15000, () => upstream.destroy(new Error("Upstream connection timed out.")));
-        upstream.once("connect", () => {
-          socket.write("HTTP/1.1 200 Connection Established\r\nProxy-Agent: AZAD-Web-Agent\r\n\r\n");
-          upstream.pipe(socket);
-          socket.pipe(upstream);
-        });
-        upstream.once("error", () => {
-          if (!socket.destroyed) socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
-        });
-        socket.once("close", () => upstream.destroy());
-      } catch {
-        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-      }
-    });
+    let buffered = Buffer.alloc(0);
+    let handling = false;
+    const reject = (status = "403 Forbidden") => {
+      if (!socket.destroyed) socket.end("HTTP/1.1 " + status + "\r\nConnection: close\r\n\r\n");
+    };
+    const onData = chunk => {
+      if (handling) return;
+      buffered = Buffer.concat([buffered, chunk]);
+      if (buffered.length > 16384) { handling = true; socket.removeListener("data", onData); reject("431 Request Header Fields Too Large"); return; }
+      const request = parseConnectRequest(buffered);
+      if (!request) return;
+      handling = true;
+      socket.removeListener("data", onData);
+      if (request.error) { reject(); return; }
+      (async () => {
+        let upstream;
+        try {
+          const address = await resolvePublicIPv4(request.hostname);
+          if (socket.destroyed) return;
+          upstream = net.connect({host:address, port:443});
+          upstream.setTimeout(15000, () => upstream.destroy(new Error("Upstream connection timed out.")));
+          upstream.once("connect", () => {
+            if (socket.destroyed) { upstream.destroy(); return; }
+            socket.write("HTTP/1.1 200 Connection Established\r\nProxy-Agent: AZAD-Web-Agent\r\n\r\n");
+            if (request.head.length) upstream.write(request.head);
+            upstream.pipe(socket);
+            socket.pipe(upstream);
+          });
+          upstream.once("error", () => {
+            if (!socket.destroyed) reject("502 Bad Gateway");
+          });
+          socket.once("close", () => upstream.destroy());
+        } catch {
+          reject();
+          if (upstream) upstream.destroy();
+        }
+      })();
+    };
+    socket.on("data", onData);
+    socket.setTimeout(20000, () => socket.destroy());
   });
-  server.on("connection", socket => socket.setTimeout(20000, () => socket.destroy()));
   return {
     listen() {
       return new Promise((resolve, reject) => {
@@ -77,4 +103,4 @@ function createPinnedConnectProxy() {
     }
   };
 }
-module.exports = { createPinnedConnectProxy, isPublicIPv4, resolvePublicIPv4 };
+module.exports = { createPinnedConnectProxy, isPublicIPv4, parseConnectRequest, resolvePublicIPv4 };
