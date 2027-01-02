@@ -254,3 +254,17 @@ test("private Commander analytics and task events require an authenticated Googl
   assert.equal(body.authenticated,false,path);
  }
 });
+
+test("browser session endpoints require an authenticated Google session", async (t) => {
+  const server=app.listen(0);
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const list=await fetch(base+"/api/commander/sessions");
+  assert.equal(list.status,401);
+  const create=await fetch(base+"/api/commander/sessions",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://commander.example.com"},body:JSON.stringify({label:"test",state:{cookies:[]}})});
+  assert.equal(create.status,401);
+  const read=await fetch(base+"/api/commander/sessions/123e4567-e89b-42d3-a456-426614174000");
+  assert.equal(read.status,401);
+  const remove=await fetch(base+"/api/commander/sessions/123e4567-e89b-42d3-a456-426614174000",{method:"DELETE",headers:{Origin:"https://commander.example.com"}});
+  assert.equal(remove.status,401);
+});
