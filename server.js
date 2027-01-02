@@ -58,7 +58,7 @@ function integrationStatus(item) {
   const verified = item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED)
     : Object.hasOwn(googleScopeByIntegration, item.id) ? Boolean(googleAccount && googleTokens && googleScopes.includes(googleScopeByIntegration[item.id]))
     : item.id === "youtube_skill_pack" ? Boolean(runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED)
-    : item.id === "azad_web_agent_worker" ? Boolean(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED)
+    : item.id === "azad_web_agent_worker" ? Boolean(runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && AGENT_DEFINITIONS.find(agent => agent.id === "azad_web_agent")?.status === "active")
     : item.id === "gemini" ? runtimeSecrets.AI_PROVIDER_TESTED === "gemini"
     : item.id === "groq" ? runtimeSecrets.AI_PROVIDER_TESTED === "groq"
     : item.id === "secure_vault" ? Boolean(vaultOperational) : false;
@@ -404,10 +404,11 @@ app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
     let resultHost="";
     try { resultHost=new URL(resultUrl).hostname; } catch {}
     if(!runResponse.ok || run.ok!==true || resultHost!=="example.com" || typeof run.result?.title!=="string" || !run.result.title.trim() || !Array.isArray(run.result?.headings)) throw Error("Worker health passed, but the real Playwright browser smoke test failed or returned an invalid result.");
+    if(!agentRuntime) throw Error("The browser passed its smoke test, but the persistent Commander queue is not ready; activation was withheld.");
     const verifiedAt=new Date().toISOString();
     await tokenVault.saveSecret("AZAD_WEB_AGENT_WORKER_TESTED",verifiedAt);
     runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED=verifiedAt;
-    if(agentRuntime) await agentRuntime.setWebAgentOperational(true);
+    await agentRuntime.setWebAgentOperational(true);
     res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander queue integration is still pending."});
   } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"Worker verification failed.").slice(0,300)}); }
 });
@@ -835,8 +836,8 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-command
 function currentModules() {
   return modules.map(item => item.id === "youtube_skill_runner" && runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED
     ? { ...item, status: "ready", description: "Authenticated isolated runner verified against the pinned upstream revision and all nine allowlisted tools. Publishing remains disabled." }
-    : item.id === "azad_web_agent" && runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED
-      ? { ...item, status: "browser_verified", description: "Authenticated Playwright Chromium navigation against a controlled public test page is verified; persistent Commander queue integration remains pending." }
+    : item.id === "azad_web_agent" && runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED && AGENT_DEFINITIONS.find(agent => agent.id === "azad_web_agent")?.status === "active"
+      ? { ...item, status: "queue_connected", description: "Authenticated Playwright Chromium worker passed a live smoke test and is activated for public read-only tasks in the persistent Commander queue." }
       : item);
 }
 app.get("/api/status", (_req, res) => {
