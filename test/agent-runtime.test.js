@@ -49,7 +49,7 @@ test("enqueue deduplicates repeated idempotency keys and returns the original ta
  const calls=[];
  runtime.pool={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("INSERT INTO commander_tasks"))return {rowCount:0,rows:[]};if(sql.includes("WHERE idempotency_key=$1"))return {rowCount:1,rows:[existing]};throw Error("Unexpected SQL");}};
  const result=await runtime.enqueue("system_health_audit",{},90,"same-command");
- assert.equal(result.task_id,"existing-task");assert.equal(result.deduplicated,true);assert.equal(calls.length,2);assert.match(calls[0].sql,/ON CONFLICT\\(idempotency_key\\)/);
+ assert.equal(result.task_id,"existing-task");assert.equal(result.deduplicated,true);assert.equal(calls.length,2);assert.ok(calls[0].sql.includes("ON CONFLICT(idempotency_key)"));
 });
 test("enqueue validates idempotency key format before database write",async()=>{
  const runtime=new AgentRuntime({connectionString:"postgres://localhost/test"});runtime.initialized=true;let writes=0;runtime.pool={query:async()=>{writes++;return {rowCount:1,rows:[]};}};
