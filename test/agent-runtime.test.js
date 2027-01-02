@@ -93,3 +93,17 @@ test("AI planner exposes browser research only behind verified-worker and public
  assert.match(PLANNER_SYSTEM_PROMPT,/public read-only research/);
  assert.throws(()=>validatePlannerOutput({intent:"workflow",steps:[{id:"web",taskType:"azad_web_browser_task",payload:{url:"https://example.com",goal:"Extract headings"}}]}),/No active agent/);
 });
+
+test("agent health updates are validated, timestamped and persisted without marking planned agents operational",async()=>{
+ const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",logger:{error(){}}});
+ runtime.initialized=true;
+ let captured;
+ runtime.pool={query:async(sql,params)=>{captured={sql,params};return {rowCount:1,rows:[{agent_id:params[0],health_status:params[1],last_health_check:"2027-01-02T00:00:00.000Z",last_error:params[2]}]};}};
+ const result=await runtime.updateAgentHealth("web_research","healthy");
+ assert.equal(result.agent_id,"web_research");
+ assert.equal(result.health_status,"healthy");
+ assert.match(captured.sql,/last_health_check=NOW\(\)/);
+ assert.deepEqual(captured.params,["web_research","healthy",null]);
+ await assert.rejects(()=>runtime.updateAgentHealth("web_research","operational"),/Invalid agent health status/);
+ await assert.rejects(()=>runtime.updateAgentHealth("missing","degraded"),/Agent not found/);
+});
