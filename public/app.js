@@ -36,3 +36,19 @@ $('agent-google')?.addEventListener('click',()=>agentCommand('google_connect'));
 $('agent-form')?.addEventListener('submit',async e=>{e.preventDefault();const input=$('agent-input'),message=input.value.trim();if(!message)return;agentAppend(message,'user');agentAppend('काम की जाँच कर रहा हूँ…','agent');input.value='';try{const r=await fetch('/api/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message})});const d=await r.json();if(!r.ok)throw Error(d.error);if(d.url){location.href=d.url;return}const last=$('agent-output').lastElementChild;if(last?.textContent==='काम की जाँच कर रहा हूँ…')last.remove();agentAppend(d.answer+'\\n\\nProvider: '+d.provider,'agent')}catch(err){const last=$('agent-output').lastElementChild;if(last?.textContent==='काम की जाँच कर रहा हूँ…')last.remove();agentAppend('Agent error: '+err.message,'agent')}});
 document.querySelectorAll('[data-prompt]').forEach(b=>b.addEventListener('click',()=>{$('agent-input').value=b.dataset.prompt;$('agent-input').focus()}));
 agentInit();
+
+document.addEventListener('DOMContentLoaded',()=>{
+ const token=$('apify-api-token'),status=$('apify-status');
+ const show=(message)=>{if(status)status.textContent=message};
+ $('apify-save-token')?.addEventListener('click',async()=>{
+  const value=token?.value.trim()||'';
+  if(value.length<8){show('Apify token दर्ज करें।');return;}
+  try{const r=await fetch('/api/setup/secret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'APIFY_API_TOKEN',value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Secure save failed');token.value='';show('Token encrypted and saved. अब Verify Apify connection दबाएँ।');}
+  catch(e){show('Save failed: '+e.message);}
+ });
+ $('apify-test-token')?.addEventListener('click',async()=>{
+  show('Apify account verify हो रहा है…');
+  try{const r=await fetch('/api/integrations/apify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw Error(d.error||'Verification failed');show('Verified: @'+d.account.username+' · '+d.message);}
+  catch(e){show('Apify verification failed: '+e.message);}
+ });
+});
