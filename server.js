@@ -36,7 +36,8 @@ const modules = [
 ];
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(secretValue(key)));
-  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", verified: item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED) : false, required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
+  const verified = item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED) : false;
+  return { id: item.id, name: item.name, provider: item.provider, status: verified ? "verified" : configured ? "credentials_present" : "needs_credentials", verified, required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
 }
 
 const GOOGLE_SCOPES = [
