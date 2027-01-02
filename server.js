@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const dns = require("node:dns").promises;
 const net = require("node:net");
 const { TokenVault } = require("./lib/token-vault");
-const { AgentRuntime, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
+const { AgentRuntime, AGENT_DEFINITIONS, validateTaskType, validateWorkflow } = require("./lib/agent-runtime");
 const { resolveCommanderTask, resolveCommanderWorkflow } = require("./lib/command-router");
 const { PLANNER_SYSTEM_PROMPT, validatePlannerOutput } = require("./lib/ai-planner");
 const app = express();
@@ -804,7 +804,7 @@ async function initializeAgentRuntime(){
  const runtime=new AgentRuntime({connectionString:process.env.DATABASE_URL,handlers:{
  azad_web_browser_task:async(payload={},context={})=>{
   const base=secretValue("AZAD_WEB_AGENT_WORKER_URL"),token=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
-  if(!base||!token||!runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED)throw Error("AZAD Web Agent worker must pass the live encrypted-connection test before browser tasks can run.");
+  if(!base||!token||!runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED||AGENT_DEFINITIONS.find(item=>item.id==="azad_web_agent")?.status!=="active")throw Error("AZAD Web Agent worker must pass the live encrypted-connection test in this deployment before browser tasks can run.");
   const target=String(payload.url||"").trim(),goal=String(payload.goal||payload.originalCommand||"").trim().slice(0,3000);
   if(!target||goal.length<5)throw Error("Browser task requires a public HTTPS URL and a goal of at least 5 characters.");
   const workerUrl=await validateExternalWorkerUrl(base);workerUrl.pathname="/v1/run";workerUrl.search="";workerUrl.hash="";
