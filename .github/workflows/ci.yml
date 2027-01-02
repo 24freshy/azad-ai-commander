@@ -58,6 +58,6 @@ jobs:
             sleep 1
           done
           python -c 'import json; d=json.load(open("/tmp/web-agent-health.json")); assert d["ok"] is True and d["service"] == "azad-ai-web-agent-worker" and d["browser"] == "playwright-chromium"'
-          code=$(curl -sS -o /tmp/web-agent-result.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"url":"https://example.com","goal":"Extract the page title and headings"}' http://127.0.0.1:8090/v1/run)
-          test "$code" = "200"
+          code=$(curl --max-time 70 -sS -o /tmp/web-agent-result.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"url":"https://example.com","goal":"Extract the page title and headings"}' http://127.0.0.1:8090/v1/run) || { docker logs azad-web-agent-ci; exit 1; }
+          if [ "$code" != "200" ]; then cat /tmp/web-agent-result.json; docker logs azad-web-agent-ci; exit 1; fi
           python -c 'import json; d=json.load(open("/tmp/web-agent-result.json")); assert d["ok"] is True and d["status"] == "completed" and "Example Domain" in d["result"]["title"]'
