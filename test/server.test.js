@@ -268,3 +268,13 @@ test("browser session endpoints require an authenticated Google session", async 
   const remove=await fetch(base+"/api/commander/sessions/123e4567-e89b-42d3-a456-426614174000",{method:"DELETE",headers:{Origin:"https://commander.example.com"}});
   assert.equal(remove.status,401);
 });
+
+test("versioned API endpoints reject requests without an API key",async(t)=>{
+ const server=app.listen(0);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ for(const path of ["/v1/health","/v1/agents","/v1/tasks","/v1/usage","/v1/sessions","/v1/workers","/v1/analytics"]){
+  const response=await fetch(base+path);
+  assert.equal(response.status,401,path);
+  const body=await response.json();assert.equal(body.ok,false,path);
+ }
+});
