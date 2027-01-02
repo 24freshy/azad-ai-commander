@@ -359,7 +359,7 @@ app.post("/api/setup/test-ai", async (req,res) => {
         if(provider==="gemini") {
           const response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(apiKey),{
             method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})
+            body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20}})
           },{attempts:3,timeoutMs:15000});
           const data=await response.json().catch(()=>({}));
           if(!response.ok) throw new Error(data.error?.message||"Gemini test failed ("+response.status+")");
@@ -491,7 +491,7 @@ app.post("/api/agent/chat", async (req,res) => {
       async function askPlannerGemini() {
         const response = await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
           method:"POST", headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({contents:[{role:"user",parts:[{text:plannerPrompt}]}],generationConfig:{temperature:0,responseMimeType:"application/json",maxOutputTokens:700}})
+          body:JSON.stringify({contents:[{role:"user",parts:[{text:plannerPrompt}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:700}})
         }, {attempts:2,timeoutMs:15000});
         const data=await response.json().catch(()=>({}));
         if(!response.ok) throw new Error(data.error?.message || "Gemini planner failed ("+response.status+")");
@@ -553,7 +553,7 @@ app.post("/api/agent/chat", async (req,res) => {
   async function askGemini() {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.2,maxOutputTokens:700}}),
+      body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{maxOutputTokens:700}}),
       signal:AbortSignal.timeout(20000)
     });
     const data=await response.json().catch(()=>({}));
@@ -610,7 +610,8 @@ async function initializeAgentRuntime(){
  if(!vaultOperational||!process.env.DATABASE_URL)return;
  const runtime=new AgentRuntime({connectionString:process.env.DATABASE_URL,handlers:{
  system_health_audit:async()=>({checkedAt:new Date().toISOString(),service:"AZAD AI COMMANDER",vault:vaultStatus(),google:{configured:googleConfigReady(),connected:Boolean(googleAccount)},ai:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),testedProvider:runtimeSecrets.AI_PROVIDER_TESTED||null},modules:modules.map(({id,status})=>({id,status}))}),
- integration_audit:async()=>({checkedAt:new Date().toISOString(),integrations:integrations.map(x=>({id:x.id,name:x.name,configured:x.required.every(k=>Boolean(secretValue(k))),missing:x.required.filter(k=>!secretValue(k))}))})
+ integration_audit:async()=>({checkedAt:new Date().toISOString(),integrations:integrations.map(x=>({id:x.id,name:x.name,configured:x.required.every(k=>Boolean(secretValue(k))),missing:x.required.filter(k=>!secretValue(k))}))}),
+ provider_health_audit:async()=>({checkedAt:new Date().toISOString(),...(await runStartupAIProviderCheck()),strategy:secretValue("GEMINI_API_KEY")&&secretValue("GROQ_API_KEY")?"gemini_primary_groq_fallback":secretValue("GEMINI_API_KEY")?"gemini_only":secretValue("GROQ_API_KEY")?"groq_only":"no_provider_configured"})
  }});
  await runtime.initialize();agentRuntime=runtime;agentRuntimeError=null;runtime.start();console.log("Persistent Commander agent registry and task worker initialized.");
 }
