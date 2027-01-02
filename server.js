@@ -2,6 +2,7 @@ const express = require("express");
 const path = require("path");
 const crypto = require("crypto");
 const { TokenVault } = require("./lib/token-vault");
+const { AgentRuntime, validateTaskType } = require("./lib/agent-runtime");
 const app = express();
 const PORT = process.env.PORT || 8080;
 app.disable("x-powered-by");
@@ -50,6 +51,8 @@ let tokenVault = null;
 let vaultOperational = false;
 let vaultError = null;
 let runtimeSecrets = {};
+let agentRuntime = null;
+let agentRuntimeError = null;
 const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET"]);
 function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
@@ -489,7 +492,31 @@ app.post("/api/agent/chat", async (req,res) => {
   } catch(error) { res.status(502).json({ok:false,error:"AI Agent provider error: "+error.message}); }
 });
 
-app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), timestamp: new Date().toISOString() }));
+
+async function runStartupAIProviderCheck(){
+ if(!vaultOperational||!tokenVault)return {tested:false};
+ const errors=[];
+ for(const provider of ["gemini","groq"]){const key=provider==="gemini"?"GEMINI_API_KEY":"GROQ_API_KEY",apiKey=secretValue(key);if(!apiKey)continue;
+ try{let response,data;if(provider==="gemini"){response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: AZAD COMMANDER READY"}]}],generationConfig:{maxOutputTokens:20,temperature:0}})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.candidates?.[0]?.content?.parts?.length)throw Error(data.error?.message||"Gemini test failed.");}
+ else{response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"user",content:"Reply with exactly: AZAD COMMANDER READY"}],max_tokens:20,temperature:0})},{attempts:2,timeoutMs:12000});data=await response.json().catch(()=>({}));if(!response.ok||!data.choices?.[0]?.message?.content)throw Error(data.error?.message||"Groq test failed.");}
+ await tokenVault.saveSecret("AI_PROVIDER_TESTED",provider);runtimeSecrets.AI_PROVIDER_TESTED=provider;return {tested:true,provider};
+ }catch(e){errors.push(provider+": "+e.message);}}
+ await tokenVault.saveSecret("AI_PROVIDER_TESTED","").catch(()=>{});runtimeSecrets.AI_PROVIDER_TESTED="";return {tested:false,error:errors.join(" · ")||"No AI provider credentials configured."};
+}
+async function initializeAgentRuntime(){
+ if(!vaultOperational||!process.env.DATABASE_URL)return;
+ const runtime=new AgentRuntime({connectionString:process.env.DATABASE_URL,handlers:{
+ system_health_audit:async()=>({checkedAt:new Date().toISOString(),service:"AZAD AI COMMANDER",vault:vaultStatus(),google:{configured:googleConfigReady(),connected:Boolean(googleAccount)},ai:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),testedProvider:runtimeSecrets.AI_PROVIDER_TESTED||null},modules:modules.map(({id,status})=>({id,status}))}),
+ integration_audit:async()=>({checkedAt:new Date().toISOString(),integrations:integrations.map(x=>({id:x.id,name:x.name,configured:x.required.every(k=>Boolean(secretValue(k))),missing:x.required.filter(k=>!secretValue(k))}))})
+ }});
+ await runtime.initialize();agentRuntime=runtime;agentRuntimeError=null;runtime.start();console.log("Persistent Commander agent registry and task worker initialized.");
+}
+app.get("/api/commander/runtime",async(_req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,ready:false,error:agentRuntimeError||"Persistent agent runtime is starting or database is unavailable.",vault:vaultStatus()});try{return res.json({ok:true,...await agentRuntime.getStatus()});}catch(e){return res.status(503).json({ok:false,ready:false,error:"Could not read runtime status."});}});
+app.get("/api/commander/agents",async(_req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent agent registry is unavailable."});try{return res.json({ok:true,agents:await agentRuntime.listAgents()});}catch(e){return res.status(503).json({ok:false,error:"Could not read agent registry."});}});
+app.get("/api/commander/tasks",async(req,res)=>{if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{return res.json({ok:true,tasks:await agentRuntime.listTasks(req.query.limit)});}catch(e){return res.status(503).json({ok:false,error:"Could not read task history."});}});
+app.post("/api/commander/tasks",async(req,res)=>{if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});if(!rateLimit("commander-tasks",req,10,60000))return res.status(429).json({ok:false,error:"Task request limit reached."});if(!agentRuntime)return res.status(503).json({ok:false,error:"Persistent task queue is unavailable."});try{const type=validateTaskType(req.body?.taskType);const task=await agentRuntime.enqueue(type,{trigger:"user_command"},90);return res.status(202).json({ok:true,task,message:"Task added to the persistent execution queue."});}catch(e){return res.status(400).json({ok:false,error:e.message});}});
+
+app.get("/health", (_req, res) => res.json({ ok: true, service: "azad-ai-commander", vault: vaultStatus(), agentRuntime: Boolean(agentRuntime), timestamp: new Date().toISOString() }));
 app.get("/api/status", (_req, res) => {
   const statuses = integrations.map(integrationStatus);
   res.json({ ok: true, service: "AZAD AI COMMANDER", timestamp: new Date().toISOString(), modules, integrations: statuses, vault: vaultStatus(), summary: { total: statuses.length, configured: statuses.filter(x => x.status === "credentials_present").length, pending: statuses.filter(x => x.status !== "credentials_present").length } });
@@ -500,7 +527,11 @@ app.get("/api/config/requirements", (_req, res) => res.json({ note: "Set secrets
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 if (require.main === module) {
   initializeVault().finally(() => {
-    app.listen(PORT, "0.0.0.0", () => console.log(`AZAD AI COMMANDER listening on ${PORT}`));
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`AZAD AI COMMANDER listening on ${PORT}`);
+      runStartupAIProviderCheck().then(r=>console.log(r.tested?"AI provider startup check passed: "+r.provider:"AI provider startup check pending.")).catch(e=>console.error("AI provider startup check failed:",e.message));
+      initializeAgentRuntime().catch(e=>{agentRuntimeError="Persistent runtime initialization failed: "+e.message;console.error(agentRuntimeError);});
+    });
   });
 }
 
