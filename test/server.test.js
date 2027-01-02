@@ -243,3 +243,14 @@ test("Gmail integration is listed without exposing account or token data", async
   assert.ok(gmail.required.includes("GOOGLE_CLIENT_ID"));
   assert.equal("accessToken" in gmail, false);
 });
+
+test("private Commander analytics and task events require an authenticated Google session",async(t)=>{
+ const server=app.listen(0);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ for(const path of ["/api/commander/analytics?hours=24","/api/commander/tasks/example-task/events"]){
+  const response=await fetch(base+path);
+  assert.equal(response.status,401,path);
+  const body=await response.json();
+  assert.equal(body.authenticated,false,path);
+ }
+});
