@@ -219,8 +219,8 @@ app.get("/auth/google/callback", async (req, res) => {
     res.append("Set-Cookie", "azad_commander_session=" + googleSessionId + "." + sessionSignature(googleSessionId) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000");
     res.redirect("/?google=connected");
   } catch (error) {
-    googleTokens = null;
-    googleAccount = null;
+    console.error("Google OAuth callback failed:", error.message);
+    // Preserve any previously authorized Google session if the user declines the new Gmail scope.
     res.redirect("/?google=error");
   }
 });
