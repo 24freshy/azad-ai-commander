@@ -1,0 +1,51 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { decryptBackup } = require("./decrypt");
+
+const key = Buffer.from("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "hex");
+const MAGIC = Buffer.from("AZADBK01");
+
+function fixture(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([MAGIC, iv, encrypted, cipher.getAuthTag()]);
+}
+
+test("AES-256-GCM backup decrypts and authenticates before restore", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "azad-backup-test-"));
+  const input = path.join(dir, "backup.aes");
+  const output = path.join(dir, "recovered.dump");
+  const plain = Buffer.from("postgres custom archive fixture\n");
+  process.env.BACKUP_ENCRYPTION_KEY = key.toString("hex");
+  try {
+    fs.writeFileSync(input, fixture(plain), { mode: 0o600 });
+    const result = await decryptBackup(input, output);
+    assert.equal(result.authenticated, true);
+    assert.deepEqual(fs.readFileSync(output), plain);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("tampered backup is rejected and partial plaintext is removed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "azad-backup-test-"));
+  const input = path.join(dir, "tampered.aes");
+  const output = path.join(dir, "must-not-remain.dump");
+  process.env.BACKUP_ENCRYPTION_KEY = key.toString("hex");
+  try {
+    const encrypted = fixture(Buffer.from("sensitive database bytes"));
+    encrypted[encrypted.length - 1] ^= 0xff;
+    fs.writeFileSync(input, encrypted, { mode: 0o600 });
+    await assert.rejects(decryptBackup(input, output), /authentication\/decryption failed/);
+    assert.equal(fs.existsSync(output), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
