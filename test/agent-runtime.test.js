@@ -222,3 +222,19 @@ test("API-created tasks retain owner identity and owner-scoped lookup",async()=>
  assert.equal(await runtime.getTaskForOwner(task.task_id,"other@example.com"),null);
  assert.deepEqual(lookupParams,[task.task_id,"other@example.com"]);
 });
+
+test("persistent schedules validate, scope to owner and support deletion",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;let paramsSeen;
+ runtime.pool={query:async(sql,params)=>{paramsSeen=params;if(sql.startsWith("INSERT INTO commander_schedules"))return {rows:[{schedule_id:params[0],owner_id:params[1],task_type:params[2],interval_minutes:params[6]}]};if(sql.includes("FROM commander_schedules WHERE owner_id"))return {rows:[{schedule_id:"123e4567-e89b-42d3-a456-426614174000",owner_id:params[0]}]};if(sql.startsWith("DELETE FROM commander_schedules"))return {rowCount:params[1]==="owner@example.com"?1:0};throw Error("Unexpected SQL "+sql);}};
+ const schedule=await runtime.createSchedule("owner@example.com","system_health_audit",{trigger:"test"},new Date(Date.now()+120000).toISOString(),60,70);
+ assert.equal(schedule.interval_minutes,60);assert.equal(paramsSeen[1],"owner@example.com");
+ assert.equal((await runtime.listSchedulesForOwner("owner@example.com")).length,1);
+ assert.equal(await runtime.deleteScheduleForOwner("owner@example.com","123e4567-e89b-42d3-a456-426614174000"),true);
+ assert.deepEqual(paramsSeen,["123e4567-e89b-42d3-a456-426614174000","owner@example.com"]);
+});
+test("schedule creation rejects invalid owner, past dates and unsafe recurrence intervals",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;runtime.pool={query:async()=>({rows:[]})};
+ await assert.rejects(()=>runtime.createSchedule("bad","system_health_audit",{},new Date(Date.now()+120000).toISOString()),/owner/);
+ await assert.rejects(()=>runtime.createSchedule("owner@example.com","system_health_audit",{},new Date(Date.now()-120000).toISOString()),/runAt/);
+ await assert.rejects(()=>runtime.createSchedule("owner@example.com","system_health_audit",{},new Date(Date.now()+120000).toISOString(),2),/interval/);
+});
