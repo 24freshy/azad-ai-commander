@@ -36,7 +36,7 @@ const modules = [
 ];
 function integrationStatus(item) {
   const configured = item.required.every((key) => Boolean(secretValue(key)));
-  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
+  return { id: item.id, name: item.name, provider: item.provider, status: configured ? "credentials_present" : "needs_credentials", verified: item.id === "apify" ? Boolean(runtimeSecrets.APIFY_API_TESTED) : false, required: [...item.required], missing: item.required.filter((key) => !secretValue(key)), docs: item.docs };
 }
 
 const GOOGLE_SCOPES = [
@@ -390,6 +390,7 @@ app.post("/api/integrations/apify/test",async(req,res)=>{
   if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});
   if(!rateLimit("apify-test",req,5,60000))return res.status(429).json({ok:false,error:"Apify test limit reached. Wait one minute."});
   const apiToken=secretValue("APIFY_API_TOKEN");
+  if(!vaultOperational||!tokenVault)return res.status(503).json({ok:false,error:"Encrypted PostgreSQL vault is not operational."});
   if(!apiToken)return res.status(409).json({ok:false,configured:false,error:"Apify API token is not configured."});
   if(apifyTestInFlight){const shared=await apifyTestInFlight;return res.status(shared.status).json(shared.body);}
   apifyTestInFlight=(async()=>{
