@@ -24,6 +24,7 @@ const integrations = [
   { id: "meta", name: "Facebook / Instagram Graph API", provider: "Meta", required: ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"], docs: "https://developers.facebook.com/apps/" },
   { id: "gemini", name: "Gemini AI", provider: "Google AI", required: ["GEMINI_API_KEY"], docs: "https://aistudio.google.com/app/apikey" },
   { id: "groq", name: "Groq AI", provider: "Groq", required: ["GROQ_API_KEY"], docs: "https://console.groq.com/keys" },
+  { id: "apify", name: "Apify Actors API", provider: "Apify", required: ["APIFY_API_TOKEN"], docs: "https://console.apify.com/settings/integrations" },
   { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
 ];
 const modules = [
@@ -54,7 +55,7 @@ let vaultError = null;
 let runtimeSecrets = {};
 let agentRuntime = null;
 let agentRuntimeError = null;
-const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET"]);
+const ALLOWED_SETUP_SECRETS = new Set(["GEMINI_API_KEY", "GROQ_API_KEY", "META_APP_ID", "META_APP_SECRET", "APIFY_API_TOKEN"]);
 function secretValue(key) { return runtimeSecrets[key] || process.env[key] || ""; }
 function vaultConfigured() {
   return Boolean(process.env.DATABASE_URL && process.env.TOKEN_ENCRYPTION_KEY);
@@ -384,6 +385,27 @@ app.post("/api/setup/test-ai", async (req,res) => {
   } finally { aiTestInFlight=null; }
 });
 
+let apifyTestInFlight=null;
+app.post("/api/integrations/apify/test",async(req,res)=>{
+  if(!isSameOriginRequest(req))return res.status(403).json({ok:false,error:"Same-origin request required."});
+  if(!rateLimit("apify-test",req,5,60000))return res.status(429).json({ok:false,error:"Apify test limit reached. Wait one minute."});
+  const apiToken=secretValue("APIFY_API_TOKEN");
+  if(!apiToken)return res.status(409).json({ok:false,configured:false,error:"Apify API token is not configured."});
+  if(apifyTestInFlight){const shared=await apifyTestInFlight;return res.status(shared.status).json(shared.body);}
+  apifyTestInFlight=(async()=>{
+    try{
+      const response=await fetchWithRetry("https://api.apify.com/v2/users/me",{method:"GET",headers:{Authorization:"Bearer "+apiToken,Accept:"application/json"}},{attempts:2,timeoutMs:12000});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error?.message||data.message||"Apify API verification failed ("+response.status+").");
+      const account=data.data||data;
+      if(!account.username)throw new Error("Apify returned an unexpected account response.");
+      await tokenVault.saveSecret("APIFY_API_TESTED",new Date().toISOString());
+      runtimeSecrets.APIFY_API_TESTED=new Date().toISOString();
+      return {status:200,body:{ok:true,verified:true,provider:"Apify",account:{username:account.username},message:"Apify API token verified. Actor execution remains approval-gated until a cost limit is authorized."}};
+    }catch(error){return {status:502,body:{ok:false,verified:false,error:error.message}};}
+  })();
+  try{const result=await apifyTestInFlight;return res.status(result.status).json(result.body);}finally{apifyTestInFlight=null;}
+});
 app.get("/api/agent/status", (_req,res) => res.json({
   ok:true,
   agent:"AZAD AI COMMANDER",
