@@ -169,3 +169,25 @@ test("analytics aggregates persisted task and agent metrics with bounded windows
  assert.equal(data.recent.length,1);
  assert.deepEqual(calls[0].params,[720]);
 });
+
+test("workflow reports partial completion and blocked dependency steps",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;
+ const workflowId="123e4567-e89b-12d3-a456-426614174000";
+ const rows=[
+  {task_id:"t1",status:"completed",step_id:"first",dependency_failed:false},
+  {task_id:"t2",status:"failed",step_id:"second",dependency_failed:false},
+  {task_id:"t3",status:"queued",step_id:"third",dependency_failed:true}
+ ];
+ runtime.pool={query:async(sql,params)=>{assert.match(sql,/dependency_failed|EXISTS/);assert.deepEqual(params,[workflowId]);return {rows,rowCount:rows.length};}};
+ const workflow=await runtime.getWorkflow(workflowId);
+ assert.equal(workflow.status,"blocked");
+ assert.equal(workflow.counts.completed,1);
+ assert.equal(workflow.counts.failed,1);
+ assert.equal(workflow.counts.blocked,1);
+});
+test("workflow reports partial completion when terminal steps include successes and failures",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;
+ runtime.pool={query:async()=>({rows:[{task_id:"a",status:"completed",dependency_failed:false},{task_id:"b",status:"failed",dependency_failed:false}],rowCount:2})};
+ const workflow=await runtime.getWorkflow("123e4567-e89b-12d3-a456-426614174000");
+ assert.equal(workflow.status,"partially_completed");
+});
