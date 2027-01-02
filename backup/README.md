@@ -22,7 +22,7 @@ Build from the repository root with `docker build -f backup/Dockerfile -t azad-c
 
 ## Restore
 
-Restore is intentionally manual and must be performed against a separate, empty recovery database. Download the object privately, decrypt the format below, then run `pg_restore --no-owner --no-acl --dbname="$RECOVERY_DATABASE_URL" decrypted.dump`. Never point a restore at production without an explicit reviewed recovery plan.
+Restore is intentionally manual and must be performed against a separate, empty recovery database. Download the object privately, then run `BACKUP_ENCRYPTION_KEY=<same-key> node backup/decrypt.js backup.dump.aes decrypted.dump` (or run `node decrypt.js` inside the backup container after placing the files there). The decrypt utility verifies the AES-GCM authentication tag before accepting the plaintext; on authentication failure it removes the partial output. Then run `pg_restore --no-owner --no-acl --dbname="$RECOVERY_DATABASE_URL" decrypted.dump`. Never point a restore at production without an explicit reviewed recovery plan.
 
 Encrypted object format: 8-byte magic `AZADBK01`, 12-byte random IV, ciphertext, then the 16-byte GCM authentication tag. Verify GCM authentication before passing any plaintext to pg_restore.
 
