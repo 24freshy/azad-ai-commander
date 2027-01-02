@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { decryptBackup } = require("./decrypt");
+const { postgresEnvironment } = require("./run");
 
 const key = Buffer.from("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "hex");
 const MAGIC = Buffer.from("AZADBK01");
@@ -48,4 +49,20 @@ test("tampered backup is rejected and partial plaintext is removed", async () =>
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("PostgreSQL URL credentials are passed through libpq environment, not process arguments", () => {
+  const secret = "p%40ss%2Fword";
+  const env = postgresEnvironment(
+    "postgresql://backup_user:" + secret + "@db.internal:5432/commander_db?sslmode=require&application_name=azad-backup",
+    { PATH: "/usr/bin", DATABASE_URL: "must-be-removed", PGPASSWORD: "old-value" }
+  );
+  assert.equal(env.PGHOST, "db.internal");
+  assert.equal(env.PGPORT, "5432");
+  assert.equal(env.PGDATABASE, "commander_db");
+  assert.equal(env.PGUSER, "backup_user");
+  assert.equal(env.PGPASSWORD, "p@ss/word");
+  assert.equal(env.PGSSLMODE, "require");
+  assert.equal(env.PGAPPNAME, "azad-backup");
+  assert.equal(env.DATABASE_URL, undefined);
 });
