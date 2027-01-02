@@ -23,6 +23,7 @@ Set secrets in Render Dashboard → azad-ai-commander → Environment. Never com
 | Facebook / Instagram | `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI` |
 | Gemini | `GEMINI_API_KEY` |
 | Groq | `GROQ_API_KEY` |
+| Apify Actors API | `APIFY_API_TOKEN` (save through Settings → Apify; encrypted vault) |
 
 Credential presence is not proof of OAuth consent, token storage, correct scopes, or live API data. Those flows must be implemented and verified separately.
 
