@@ -391,15 +391,23 @@ app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
   const base=secretValue("AZAD_WEB_AGENT_WORKER_URL"), token=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
   if(!base || !token) return res.status(409).json({ok:false,configured:false,error:"Save the self-hosted worker URL and token in the encrypted Connections vault first."});
   try {
-    const url=await validateExternalWorkerUrl(base);
-    url.pathname="/health"; url.search=""; url.hash="";
-    const response=await fetchWithRetry(url.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"}},{attempts:1,timeoutMs:8000});
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok || data.service!=="azad-ai-web-agent-worker" || data.browser!=="playwright-chromium") throw Error("Worker identity or health check did not match the AZAD Playwright worker.");
+    const healthUrl=await validateExternalWorkerUrl(base);
+    healthUrl.pathname="/health"; healthUrl.search=""; healthUrl.hash="";
+    const healthResponse=await fetchWithRetry(healthUrl.toString(),{method:"GET",redirect:"error",headers:{Accept:"application/json"}},{attempts:1,timeoutMs:8000});
+    const health=await healthResponse.json().catch(()=>({}));
+    if(!healthResponse.ok || health.service!=="azad-ai-web-agent-worker" || health.browser!=="playwright-chromium") throw Error("Worker identity or health check did not match the AZAD Playwright worker.");
+    const runUrl=new URL(healthUrl);
+    runUrl.pathname="/v1/run";
+    const runResponse=await fetchWithRetry(runUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:"https://example.com/",goal:"Verify public page navigation and extract its page title and main headings.",timeoutMs:20000})},{attempts:1,timeoutMs:30000});
+    const run=await runResponse.json().catch(()=>({}));
+    const resultUrl=String(run.result?.url||"");
+    let resultHost="";
+    try { resultHost=new URL(resultUrl).hostname; } catch {}
+    if(!runResponse.ok || run.ok!==true || resultHost!=="example.com" || typeof run.result?.title!=="string" || !run.result.title.trim() || !Array.isArray(run.result?.headings)) throw Error("Worker health passed, but the real Playwright browser smoke test failed or returned an invalid result.");
     const verifiedAt=new Date().toISOString();
     await tokenVault.saveSecret("AZAD_WEB_AGENT_WORKER_TESTED",verifiedAt);
     runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED=verifiedAt;
-    res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,message:"Self-hosted worker health and identity verified. A real browser task has not yet been run."});
+    res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander queue integration is still pending."});
   } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"Worker verification failed.").slice(0,300)}); }
 });
 let aiTestInFlight = null;
@@ -814,7 +822,7 @@ function currentModules() {
   return modules.map(item => item.id === "youtube_skill_runner" && runtimeSecrets.YOUTUBE_SKILL_RUNNER_TESTED
     ? { ...item, status: "ready", description: "Authenticated isolated runner verified against the pinned upstream revision and all nine allowlisted tools. Publishing remains disabled." }
     : item.id === "azad_web_agent" && runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED
-      ? { ...item, status: "worker_connected", description: "Self-hosted Playwright worker health check verified; browser task execution and Commander queue integration still require end-to-end verification." }
+      ? { ...item, status: "browser_verified", description: "Authenticated Playwright Chromium navigation against a controlled public test page is verified; persistent Commander queue integration remains pending." }
       : item);
 }
 app.get("/api/status", (_req, res) => {
