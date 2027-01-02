@@ -1,4 +1,4 @@
-const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,TASK_DEFINITIONS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
+const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,TASK_DEFINITIONS,SCHEDULED_JOBS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
 test("agent registry contains 24 unique agents with explicit permissions and dependencies",()=>{const ids=AGENT_DEFINITIONS.map(x=>x.id);assert.equal(ids.length,24);assert.equal(new Set(ids).size,24);assert.ok(AGENT_DEFINITIONS.every(x=>Array.isArray(x.capabilities)&&Array.isArray(x.permissions)&&Array.isArray(x.dependencies)));assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="active").length,5);assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="planned").length,19);assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="chief_orchestrator"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="seo_growth"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="youtube_operations"&&x.status==="planned"));});
 test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["system_health_audit","integration_audit","provider_health_audit"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
 test("retry delay grows exponentially and is capped",()=>{assert.equal(retryDelayMs(1),1000);assert.equal(retryDelayMs(2),2000);assert.equal(retryDelayMs(20),300000);});
@@ -32,4 +32,11 @@ test("task routing resolves only to active agents with declared capabilities and
   assert.ok(agent);assert.equal(agent.status,"active");assert.ok(agent.capabilities.includes(definition.requiredCapability));assert.ok(agent.permissions.includes(definition.requiredPermission));
  }
  assert.throws(()=>getTaskDefinition("youtube_publish"),/Unsupported task type/);
+});
+
+test("persistent scheduler covers health, AI providers and integrations without duplicate intervals",()=>{
+ assert.deepEqual(SCHEDULED_JOBS.map(job=>job.type),["system_health_audit","provider_health_audit","integration_audit"]);
+ assert.equal(new Set(SCHEDULED_JOBS.map(job=>job.key)).size,3);
+ assert.deepEqual(SCHEDULED_JOBS.map(job=>job.intervalMs),[900000,1800000,3600000]);
+ assert.ok(SCHEDULED_JOBS.every(job=>TASK_DEFINITIONS[job.type]&&job.priority>=1&&job.priority<=100));
 });
