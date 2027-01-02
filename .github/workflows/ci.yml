@@ -18,3 +18,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate isolated YouTube runner syntax
+        run: python -m py_compile workers/youtube-skill-runner/server.py
+      - name: Build isolated YouTube runner image
+        run: docker build -t azad-youtube-skill-runner:ci workers/youtube-skill-runner
