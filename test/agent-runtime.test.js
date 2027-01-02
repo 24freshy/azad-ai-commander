@@ -98,7 +98,7 @@ test("agent health updates are validated, timestamped and persisted without mark
  const runtime=new AgentRuntime({connectionString:"postgres://localhost/test",logger:{error(){}}});
  runtime.initialized=true;
  let captured;
- runtime.pool={query:async(sql,params)=>{captured={sql,params};return {rowCount:1,rows:[{agent_id:params[0],health_status:params[1],last_health_check:"2027-01-02T00:00:00.000Z",last_error:params[2]}]};}};
+ runtime.pool={query:async(sql,params)=>{captured={sql,params};if(params[0]==="missing")return {rowCount:0,rows:[]};return {rowCount:1,rows:[{agent_id:params[0],health_status:params[1],last_health_check:"2027-01-02T00:00:00.000Z",last_error:params[2]}]};}};
  const result=await runtime.updateAgentHealth("web_research","healthy");
  assert.equal(result.agent_id,"web_research");
  assert.equal(result.health_status,"healthy");
