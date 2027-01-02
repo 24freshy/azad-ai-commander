@@ -207,3 +207,18 @@ test("recordTaskEvent validates required fields and persists structured details"
 });
 
 test("event details redact credentials and bound nested payloads",()=>{const safe=sanitizeEventDetails({access_token:"secret-value",nested:{password:"pw",message:"Authorization: Bearer abc123 api_key=xyz"},items:Array.from({length:60},(_,i)=>i)});assert.equal(safe.access_token,"[REDACTED]");assert.equal(safe.nested.password,"[REDACTED]");assert.equal(safe.nested.message,"Authorization: [REDACTED] [REDACTED] api_key=[REDACTED]");assert.equal(safe.items.length,50);});
+
+test("API-created tasks retain owner identity and owner-scoped lookup",async()=>{
+ const runtime=Object.create(AgentRuntime.prototype);runtime.initialized=true;let insertParams,lookupParams;
+ runtime.pool={query:async(sql,params)=>{
+  if(sql.includes("INSERT INTO commander_tasks(")){insertParams=params;return {rowCount:1,rows:[{task_id:params[0],task_type:params[1],title:params[2],status:"queued",priority:params[4],assigned_agent:params[5]}]};}
+  if(sql.includes("INSERT INTO commander_task_events"))return {rows:[{}]};
+  if(sql.includes("WHERE task_id=$1 AND owner_id=$2")){lookupParams=params;return {rows:params[1]==="owner@example.com"?[{task_id:params[0],owner_id:params[1]}]:[]};}
+  throw Error("Unexpected SQL "+sql);
+ }};
+ const task=await runtime.enqueue("system_health_audit",{trigger:"api"},50,null,"owner@example.com");
+ assert.equal(task.status,"queued");assert.equal(insertParams[7],"owner@example.com");
+ assert.equal((await runtime.getTaskForOwner(task.task_id,"owner@example.com")).task_id,task.task_id);
+ assert.equal(await runtime.getTaskForOwner(task.task_id,"other@example.com"),null);
+ assert.deepEqual(lookupParams,[task.task_id,"other@example.com"]);
+});
