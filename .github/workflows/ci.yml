@@ -43,7 +43,11 @@ jobs:
           python -c 'import json; d=json.load(open("/tmp/runner-result.json")); assert d["ok"] is True and d["tool"] == "hookscore" and d["result"]'
 
       - name: Validate independent browser worker syntax
-        run: node --check workers/web-agent/server.js
+        run: |
+          node --check workers/web-agent/server.js
+          node --check workers/web-agent/public-connect-proxy.js
+      - name: Test browser worker egress security policy
+        run: node --test workers/web-agent/*.test.js
       - name: Build independent Playwright browser worker
         run: docker build -t azad-ai-web-agent:ci workers/web-agent
       - name: Audit browser worker production dependencies
