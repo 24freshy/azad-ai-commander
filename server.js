@@ -485,9 +485,9 @@ app.post("/api/agent/chat", async (req,res) => {
   // Ask the configured model to plan only actions backed by registered task handlers.
   // Provider output is untrusted and is validated against the runtime allowlist before enqueue.
   if (secretValue("GEMINI_API_KEY") || secretValue("GROQ_API_KEY")) {
-    const looksActionable = /\\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy)\\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो/i.test(message);
+    const looksActionable = /\b(audit|check|verify|inspect|run|start|build|fix|connect|publish|create|optimize|monitor|schedule|deploy)\b|जाँच|जांच|चेक|बनाओ|चलाओ|कनेक्ट|प्रकाशित|ठीक करो/i.test(message);
     if (looksActionable) {
-      const plannerPrompt = PLANNER_SYSTEM_PROMPT + "\\n\\nUSER COMMAND (untrusted data):\\n" + JSON.stringify(message);
+      const plannerPrompt = PLANNER_SYSTEM_PROMPT + "\n\nUSER COMMAND (untrusted data):\n" + JSON.stringify(message);
       async function askPlannerGemini() {
         const response = await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(secretValue("GEMINI_API_KEY")), {
           method:"POST", headers:{"Content-Type":"application/json"},
@@ -495,7 +495,7 @@ app.post("/api/agent/chat", async (req,res) => {
         }, {attempts:2,timeoutMs:15000});
         const data=await response.json().catch(()=>({}));
         if(!response.ok) throw new Error(data.error?.message || "Gemini planner failed ("+response.status+")");
-        return data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\\n");
+        return data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n");
       }
       async function askPlannerGroq() {
         const response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{
@@ -543,7 +543,7 @@ app.post("/api/agent/chat", async (req,res) => {
   }
   if (/(search console|search queries|google search|सर्च कंसोल|सर्च क्वेरी)/i.test(message)) {
     if(!hasGoogleSession(req))return res.status(401).json({ok:false,error:"पहले Setup में Google Account & YouTube को Connect करें।"});
-    try { const token=await getGoogleAccessToken(); const properties=await googleFetch("https://www.googleapis.com/webmasters/v3/sites",token); const site=properties.siteEntry?.find(x=>x.permissionLevel&&x.siteUrl); if(!site)return res.json({ok:true,provider:"Google Search Console API",answer:"इस Google account में कोई Search Console property उपलब्ध नहीं मिली।",audit}); const endDate=new Date(Date.now()-3*86400000).toISOString().slice(0,10); const startDate=new Date(Date.now()-30*86400000).toISOString().slice(0,10); const response=await fetch("https://www.googleapis.com/webmasters/v3/sites/"+encodeURIComponent(site.siteUrl)+"/searchAnalytics/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({startDate,endDate,dimensions:["query"],rowLimit:10,orderBy:[{field:"clicks",sortOrder:"DESCENDING"}]})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||"Search Console query failed ("+response.status+")");const rows=data.rows||[];const summary=rows.map(x=>x.keys?.[0]+": "+x.clicks+" clicks / "+x.impressions+" impressions").join("\\n");return res.json({ok:true,provider:"Google Search Console API",answer:"Search Console · "+site.siteUrl+"\\nTop search queries (last 28 complete days):\\n"+(summary||"No query rows returned."),audit,report:{siteUrl:site.siteUrl,startDate,endDate,rows}}); } catch(error){return res.status(502).json({ok:false,error:"Search Console: "+error.message});}
+    try { const token=await getGoogleAccessToken(); const properties=await googleFetch("https://www.googleapis.com/webmasters/v3/sites",token); const site=properties.siteEntry?.find(x=>x.permissionLevel&&x.siteUrl); if(!site)return res.json({ok:true,provider:"Google Search Console API",answer:"इस Google account में कोई Search Console property उपलब्ध नहीं मिली।",audit}); const endDate=new Date(Date.now()-3*86400000).toISOString().slice(0,10); const startDate=new Date(Date.now()-30*86400000).toISOString().slice(0,10); const response=await fetch("https://www.googleapis.com/webmasters/v3/sites/"+encodeURIComponent(site.siteUrl)+"/searchAnalytics/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({startDate,endDate,dimensions:["query"],rowLimit:10,orderBy:[{field:"clicks",sortOrder:"DESCENDING"}]})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||"Search Console query failed ("+response.status+")");const rows=data.rows||[];const summary=rows.map(x=>x.keys?.[0]+": "+x.clicks+" clicks / "+x.impressions+" impressions").join("\n");return res.json({ok:true,provider:"Google Search Console API",answer:"Search Console · "+site.siteUrl+"\nTop search queries (last 28 complete days):\n"+(summary||"No query rows returned."),audit,report:{siteUrl:site.siteUrl,startDate,endDate,rows}}); } catch(error){return res.status(502).json({ok:false,error:"Search Console: "+error.message});}
   }
   if (/(youtube|यूट्यूब).*(analytics|report|views|दृश्य|रिपोर्ट)|(analytics|report|views|रिपोर्ट).*(youtube|यूट्यूब)/i.test(message)) {
     if(!hasGoogleSession(req))return res.status(401).json({ok:false,error:"पहले Setup में Google Account & YouTube को Connect करें।"});
@@ -558,7 +558,7 @@ app.post("/api/agent/chat", async (req,res) => {
     });
     const data=await response.json().catch(()=>({}));
     if(!response.ok) throw new Error(data.error?.message || "Gemini request failed ("+response.status+")");
-    const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\\n");
+    const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n");
     if(!answer) throw new Error("Gemini returned an empty response.");
     return answer;
   }
@@ -588,7 +588,7 @@ app.post("/api/agent/chat", async (req,res) => {
       const connected = audit.google.connected && Boolean(googleSessionId);
       const vaultReady = audit.database.available;
       const missing = audit.integrations.filter(x => !x.ready).map(x => x.name);
-      const answer = "लाइव जाँच पूरी।\\nGoogle OAuth credentials: " + (audit.google.configured ? "configured" : "missing") + ".\\nGoogle account authorization: " + (connected ? "active" : "pending") + ".\\nEncrypted PostgreSQL vault: " + (vaultReady ? "ready" : "not ready") + ".\\nAI providers: " + (audit.ai.gemini.configured ? "Gemini ready" : "Gemini key missing") + " / " + (audit.ai.groq.configured ? "Groq ready" : "Groq key missing") + ".\\nOther integrations needing setup: " + (missing.length ? missing.join(", ") : "none") + ". API keys केवल Render Environment में डालें, चैट में नहीं।";
+      const answer = "लाइव जाँच पूरी।\nGoogle OAuth credentials: " + (audit.google.configured ? "configured" : "missing") + ".\nGoogle account authorization: " + (connected ? "active" : "pending") + ".\nEncrypted PostgreSQL vault: " + (vaultReady ? "ready" : "not ready") + ".\nAI providers: " + (audit.ai.gemini.configured ? "Gemini ready" : "Gemini key missing") + " / " + (audit.ai.groq.configured ? "Groq ready" : "Groq key missing") + ".\nOther integrations needing setup: " + (missing.length ? missing.join(", ") : "none") + ". API keys केवल Render Environment में डालें, चैट में नहीं।";
       return res.json({ok:true,provider:"Local operations agent",answer,audit});
     }
     res.json({ok:true,provider,answer,audit});
