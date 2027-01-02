@@ -46,6 +46,8 @@ jobs:
         run: node --check workers/web-agent/server.js
       - name: Build independent Playwright browser worker
         run: docker build -t azad-ai-web-agent:ci workers/web-agent
+      - name: Audit browser worker production dependencies
+        run: docker run --rm azad-ai-web-agent:ci npm audit --omit=dev --audit-level=high
       - name: Smoke-test independent browser worker
         shell: bash
         run: |
