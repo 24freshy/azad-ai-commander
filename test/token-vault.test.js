@@ -63,3 +63,17 @@ test("browser session deletion is scoped to the owner", async () => {
   assert.deepEqual(args,[id,"other@example.com"]);
   assert.equal(await vault.deleteBrowserSession("owner@example.com",id),true);
 });
+
+test("browser session updates re-encrypt state and preserve owner isolation", async () => {
+  const {TokenVault}=require("../lib/token-vault");
+  const vault=Object.create(TokenVault.prototype);vault.encryptionKey=key;
+  let paramsSeen;
+  vault.pool={query:async(_sql,params)=>{paramsSeen=params;return {rows:params[1]==="owner@example.com"?[{session_id:params[0],owner_id:params[1],label:"Research"}]:[]};}};
+  const id="123e4567-e89b-42d3-a456-426614174000";
+  const updated=await vault.updateBrowserSession("owner@example.com",id,{cookies:[{name:"sid",value:"rotated-cookie"}]});
+  assert.equal(updated.session_id,id);
+  assert.equal(paramsSeen[1],"owner@example.com");
+  const decrypted=require("../lib/token-vault").decryptPayload({version:paramsSeen[2],iv:paramsSeen[3],authTag:paramsSeen[4],ciphertext:paramsSeen[5]},key);
+  assert.equal(decrypted.state.cookies[0].value,"rotated-cookie");
+  assert.equal(await vault.updateBrowserSession("other@example.com",id,{cookies:[]}),null);
+});
