@@ -168,7 +168,7 @@ function vaultStatus() {
 }
 function googleAccountStatus() {
   const vault = vaultStatus();
-  return { configured: googleConfigReady(), connected: Boolean(googleAccount), gmailReadOnly: String(googleTokens?.scope || "").split(/\\s+/).includes("https://www.googleapis.com/auth/gmail.readonly"), connectedAt: googleAccount?.connectedAt || null, account: googleAccount ? { email: googleAccount.email, channelTitle: googleAccount.channelTitle, channelId: googleAccount.channelId } : null, storage: vault.storage, vault };
+  return { configured: googleConfigReady(), connected: Boolean(googleAccount), gmailReadOnly: String(googleTokens?.scope || "").split(/\s+/).includes("https://www.googleapis.com/auth/gmail.readonly"), connectedAt: googleAccount?.connectedAt || null, account: googleAccount ? { email: googleAccount.email, channelTitle: googleAccount.channelTitle, channelId: googleAccount.channelId } : null, storage: vault.storage, vault };
 }
 function isSameOriginRequest(req) {
   const origin = req.get("origin");
@@ -251,7 +251,7 @@ app.get("/api/gmail/messages", requireGoogleSession, async (req, res) => {
   const maxResults = Math.min(20, Math.max(1, Number.parseInt(req.query.maxResults || "10", 10) || 10));
   if (query.length > 500) return res.status(400).json({ ok: false, error: "Gmail search query is too long." });
   try {
-    const granted = String(googleTokens?.scope || "").split(/\\s+/);
+    const granted = String(googleTokens?.scope || "").split(/\s+/);
     if (!granted.includes("https://www.googleapis.com/auth/gmail.readonly")) return res.status(403).json({ ok: false, error: "Gmail read-only permission is missing. Reconnect Google and approve Gmail access." });
     const token = await getGoogleAccessToken();
     const listUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
