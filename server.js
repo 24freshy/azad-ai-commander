@@ -26,11 +26,12 @@ const integrations = [
   { id: "gemini", name: "Gemini AI", provider: "Google AI", required: ["GEMINI_API_KEY"], docs: "https://aistudio.google.com/app/apikey" },
   { id: "groq", name: "Groq AI", provider: "Groq", required: ["GROQ_API_KEY"], docs: "https://console.groq.com/keys" },
   { id: "apify", name: "Apify Actors API", provider: "Apify", required: ["APIFY_API_TOKEN"], docs: "https://console.apify.com/settings/integrations" },
+  { id: "moneyprinterturbo", name: "MoneyPrinterTurbo Video Engine", provider: "MoneyPrinterTurbo", required: ["MONEYPRINTERTURBO_BASE_URL", "MONEYPRINTERTURBO_API_KEY"], docs: "https://github.com/harry0703/MoneyPrinterTurbo" },
   { id: "secure_vault", name: "Encrypted Google Token Vault", provider: "Render PostgreSQL", required: ["DATABASE_URL", "TOKEN_ENCRYPTION_KEY"], docs: "https://render.com/docs/databases" }
 ];
 const modules = [
   { id: "youtube", name: "YouTube Studio", status: "partial_read_only", description: "Google OAuth handoff and read-only channel analytics are implemented; upload and publishing automation are not implemented." },
-  { id: "video", name: "Video Production", status: "missing_worker_connection", description: "Renderer worker URL, authentication and job API are not connected; no render queue is available." },
+  { id: "video", name: "Video Production", status: "missing_worker_connection", description: "MoneyPrinterTurbo and the Cloud Run renderer are not connected; authenticated render-job dispatch and output verification are not available." },
   { id: "seo", name: "SEO Command", status: "partial_search_console_read_only", description: "Search Console properties and query reports are implemented; on-page editing and indexing automation are not implemented." },
   { id: "social", name: "Social Command", status: "missing_meta_integration", description: "Meta OAuth, account connection, composer and publishing automation are not implemented." },
   { id: "analytics", name: "Analytics", status: "partial_read_only", description: "YouTube Analytics and Search Console read-only reports require Google account authorization." }
