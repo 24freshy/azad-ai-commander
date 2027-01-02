@@ -83,3 +83,11 @@ test("browser agent remains planned until worker verification then becomes queue
  }
  assert.equal(AGENT_DEFINITIONS.find(a=>a.id==="azad_web_agent").status,"planned");
 });
+
+test("AI planner exposes browser research only behind verified-worker and public-read-only policy",()=>{
+ const {PLANNER_SYSTEM_PROMPT,validatePlannerOutput}=require("../lib/ai-planner");
+ assert.match(PLANNER_SYSTEM_PROMPT,/azad_web_browser_task/);
+ assert.match(PLANNER_SYSTEM_PROMPT,/Never invent a URL/);
+ assert.match(PLANNER_SYSTEM_PROMPT,/public read-only research/);
+ assert.throws(()=>validatePlannerOutput({intent:"workflow",steps:[{id:"web",taskType:"azad_web_browser_task",payload:{url:"https://example.com",goal:"Extract headings"}}]}),/No active agent/);
+});
