@@ -38,6 +38,9 @@ app.post("/v1/run", authenticate, async (req,res) => {
   if (goal.length<5 || goal.length>3000) return res.status(400).json({ok:false,error:"Goal must contain 5–3000 characters."});
   let target;
   try { target=await validatePublicHttps(req.body?.url); } catch(e) { return res.status(400).json({ok:false,error:e.message}); }
+  const sessionState=req.body?.sessionState;
+  if(sessionState!==undefined && (!sessionState || typeof sessionState!=="object" || Array.isArray(sessionState) || Buffer.byteLength(JSON.stringify(sessionState),"utf8")>1024*1024)) return res.status(400).json({ok:false,error:"Browser session state must be a JSON object no larger than 1 MB."});
+  const persistSession=req.body?.persistSession===true;
   const timeout=Math.max(5000,Math.min(MAX_TIMEOUT,Number(req.body?.timeoutMs)||30000));
   const started=Date.now();
   let browser, proxy;
@@ -45,7 +48,7 @@ app.post("/v1/run", authenticate, async (req,res) => {
     proxy=createPinnedConnectProxy();
     const proxyPort=await proxy.listen();
     browser=await chromium.launch({headless:true,proxy:{server:"http://127.0.0.1:"+proxyPort},args:["--disable-dev-shm-usage"]});
-    const context=await browser.newContext({serviceWorkers:"block"});
+    const context=await browser.newContext({serviceWorkers:"block",...(sessionState?{storageState:sessionState}:{})});
     const page=await context.newPage();
     page.setDefaultTimeout(Math.min(timeout,15000));
     await page.route("**/*", async route => {
