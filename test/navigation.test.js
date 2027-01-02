@@ -6,28 +6,28 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 
-test('only the setup screen is active before setup status is resolved', () => {
-  const activeViews = [...html.matchAll(/<section\\b[^>]*class="[^"]*\\bview\\b[^"]*\\bactive\\b[^"]*"[^>]*id="(view-[^"]+)"|<section\\b[^>]*id="(view-[^"]+)"[^>]*class="[^"]*\\bview\\b[^"]*\\bactive\\b[^"]*"/g)];
+test('only Initial Setup is active before setup status is resolved', () => {
+  const activeViews = [...html.matchAll(/<section[^>]*class="view active"[^>]*id="(view-[^"]+)"|<section[^>]*id="(view-[^"]+)"[^>]*class="view active"/g)];
   assert.equal(activeViews.length, 1);
-  assert.match(activeViews[0][0], /id="view-setup"/);
+  assert.equal(activeViews[0][1] || activeViews[0][2], 'view-setup');
 });
 
 test('every navigation destination has a matching view section', () => {
   const destinations = [...html.matchAll(/data-view="([a-z-]+)"/g)].map(match => match[1]);
   const views = new Set([...html.matchAll(/id="view-([a-z-]+)"/g)].map(match => match[1]));
   assert.ok(destinations.length > 0);
-  for (const destination of destinations) assert.ok(views.has(destination), 'Missing view for '+destination);
+  for (const destination of destinations) assert.ok(views.has(destination), 'Missing view for ' + destination);
 });
 
 test('router validates destinations and supports browser back/forward', () => {
-  assert.match(app, /function view\\(v,options=\\{\\}\\)/);
-  assert.match(app, /!target\\.classList\\.contains\\('view'\\)/);
-  assert.match(app, /history\\[method\\]/);
-  assert.match(app, /addEventListener\\('popstate'/);
-  assert.match(app, /addEventListener\\('hashchange'/);
+  assert.ok(app.includes('function view(v,options={})'));
+  assert.ok(app.includes("!target||!target.classList.contains('view')"));
+  assert.ok(app.includes('history[method]'));
+  assert.ok(app.includes("addEventListener('popstate'"));
+  assert.ok(app.includes("addEventListener('hashchange'"));
 });
 
-test('New Chat uses the same single-view router', () => {
-  assert.match(app, /view\\('agent'\\);closeSidebar\\(\\)/);
-  assert.doesNotMatch(app, /classList\\.toggle\\('active',x\\.id==='view-agent'\\)/);
+test('New Chat uses the shared router', () => {
+  assert.ok(app.includes("view('agent');closeSidebar()"));
+  assert.ok(!app.includes("classList.toggle('active',x.id==='view-agent')"));
 });
