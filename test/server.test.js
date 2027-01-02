@@ -278,3 +278,15 @@ test("versioned API endpoints reject requests without an API key",async(t)=>{
   const body=await response.json();assert.equal(body.ok,false,path);
  }
 });
+
+test("browser and schedule management endpoints require Google authentication",async(t)=>{
+ const server=app.listen(0);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ for(const [path,options] of [
+  ["/api/commander/schedules",{}],
+  ["/api/commander/schedules",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://commander.example.com"},body:JSON.stringify({taskType:"system_health_audit",payload:{},runAt:new Date(Date.now()+120000).toISOString()})}],
+  ["/api/commander/schedules/123e4567-e89b-42d3-a456-426614174000",{method:"DELETE",headers:{Origin:"https://commander.example.com"}}]
+ ]){
+  const response=await fetch(base+path,options);assert.equal(response.status,401,path);
+ }
+});
