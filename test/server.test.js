@@ -204,3 +204,20 @@ test("YouTube Skill module remains unavailable until the pinned runner is verifi
   assert.ok(module);
   assert.equal(module.status, "not_installed");
 });
+
+test("YouTube Skill execution proxy requires same-origin authenticated access", async (t) => {
+  const server = app.listen(0);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const payload = { tool: "hookscore", input: { hook: "A useful opening hook" } };
+  const blockedOrigin = await fetch(base + "/api/integrations/youtube-skill/run", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  assert.equal(blockedOrigin.status, 403);
+  const unauthenticated = await fetch(base + "/api/integrations/youtube-skill/run", {
+    method: "POST",
+    headers: { Origin: "https://127.0.0.1:" + server.address().port, "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(unauthenticated.status, 401);
+});
