@@ -1,0 +1,14 @@
+{
+  "name": "azad-ai-web-agent-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted Playwright browser worker for AZAD AI COMMANDER",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "playwright": "^1.57.0"
+  }
+}
