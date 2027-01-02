@@ -62,6 +62,17 @@ This register records the requested upstream projects and the safe integration b
 - Safe activation path: deploy MoneyPrinterTurbo as a separate isolated worker/service with persistent storage and a bounded queue; configure API-key authentication; connect its HTTPS API through a narrow adapter; enforce per-job approval/spend limits; poll task state; download output into controlled storage; verify the file with ffprobe before marking a render complete.
 - Activation gate: authenticated ping/API test, bounded request schema, provider allowlist, max duration/resolution/parallel jobs, explicit cost authorization, task timeout/retry policy, output integrity check and an end-to-end render test.
 
+## 7. TinyFish Web Agent — priority browser automation
+
+- Upstream open-source integration examples: https://github.com/tinyfish-io/tinyfish-web-agent-integrations (MIT); cookbook and agent skills: https://github.com/tinyfish-io/tinyfish-cookbook (MIT).
+- Hosted service: TinyFish TinyAgent API, documented at https://docs.tinyfish.ai/tinyagent/tutorial. The hosted browser automation service is not itself an open-source self-hosted runtime.
+- Commander implementation: `lib/tinyfish-agent.js` uses the official SSE API, validates public HTTPS targets, bounds goal size and requires a provider COMPLETE event before returning success.
+- Registry: `tinyfish_web_agent` is registered as planned until credentials are saved and authentication is verified.
+- Integration registry: `TINYFISH_API_KEY` is accepted by the encrypted setup vault. `POST /api/setup/test-tinyfish` verifies the key through the read-only wallet endpoint and does not launch a browser run.
+- Execution: `POST /api/integrations/tinyfish/run` requires an authenticated Commander session, same-origin request, verified API key, rate limit and explicit `confirmCost: true` for every run. TinyAgent automation may consume wallet balance; never use it as an unattended connection test.
+- Safety: only public HTTPS targets are accepted; local hostnames, IP literals, URL credentials and non-HTTPS URLs are rejected. Authenticated/high-impact actions, form submissions, purchases, publishing and account changes require explicit approval.
+- Current state: adapter and server routes are implemented in the feature branch. No TinyFish API key has been added to the Commander vault, no live API authentication has been verified and no paid automation has been run. The agent is not operational yet.
+
 ## Operational truth
 
 The upstream projects are not one combined executable. They have different runtimes, licenses, permission models and cost profiles. Keep each isolated and report its own verified status. Do not mark an agent active because a repository was linked or documentation was added.
