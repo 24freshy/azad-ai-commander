@@ -78,10 +78,12 @@ test("browser agent remains planned until worker verification then becomes queue
   assert.equal(result.status,"active");
   assert.equal(getTaskDefinition("azad_web_browser_task").agentId,"azad_web_agent");
   assert.ok(AGENT_DEFINITIONS.find(a=>a.id==="azad_web_agent").permissions.includes("web:public_read"));
+  const activeStatus=await runtime.getStatus();assert.ok(activeStatus.supportedTaskTypes.includes("azad_web_browser_task"));
  }finally{
   await runtime.setWebAgentOperational(false);
  }
  assert.equal(AGENT_DEFINITIONS.find(a=>a.id==="azad_web_agent").status,"planned");
+ const inactiveStatus=await runtime.getStatus();assert.ok(!inactiveStatus.supportedTaskTypes.includes("azad_web_browser_task"));
 });
 
 test("AI planner exposes browser research only behind verified-worker and public-read-only policy",()=>{
