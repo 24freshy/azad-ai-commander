@@ -1,4 +1,4 @@
-const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,SUPPORTED_TASK_TYPES,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
+const test=require("node:test");const assert=require("node:assert/strict");const {AGENT_DEFINITIONS,TASK_DEFINITIONS,SUPPORTED_TASK_TYPES,getTaskDefinition,validateTaskType,validateWorkflow,retryDelayMs}=require("../lib/agent-runtime");
 test("agent registry contains 24 unique agents with explicit permissions and dependencies",()=>{const ids=AGENT_DEFINITIONS.map(x=>x.id);assert.equal(ids.length,24);assert.equal(new Set(ids).size,24);assert.ok(AGENT_DEFINITIONS.every(x=>Array.isArray(x.capabilities)&&Array.isArray(x.permissions)&&Array.isArray(x.dependencies)));assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="active").length,5);assert.equal(AGENT_DEFINITIONS.filter(x=>x.status==="planned").length,19);assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="chief_orchestrator"&&x.status==="active"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="seo_growth"&&x.status==="planned"));assert.ok(AGENT_DEFINITIONS.some(x=>x.id==="youtube_operations"&&x.status==="planned"));});
 test("only implemented built-in tasks can enter persistent queue",()=>{assert.deepEqual(SUPPORTED_TASK_TYPES,["system_health_audit","integration_audit"]);assert.equal(validateTaskType("system_health_audit"),"system_health_audit");assert.throws(()=>validateTaskType("social_publish"),/Unsupported task type/);});
 test("retry delay grows exponentially and is capped",()=>{assert.equal(retryDelayMs(1),1000);assert.equal(retryDelayMs(2),2000);assert.equal(retryDelayMs(20),300000);});
@@ -20,4 +20,15 @@ test("structured planner fails closed on malformed JSON, unknown intents and dep
 test("structured planner treats unsupported requests as non-executable",()=>{
  const parsed=validatePlannerOutput({intent:"unsupported",reason:"Publishing permission is not implemented."});
  assert.equal(parsed.intent,"unsupported");assert.deepEqual(parsed.steps,[]);
+});
+
+test("task routing resolves only to active agents with declared capabilities and permissions",()=>{
+ assert.deepEqual(Object.keys(TASK_DEFINITIONS).sort(),["integration_audit","system_health_audit"]);
+ assert.equal(getTaskDefinition("system_health_audit").agentId,"system_health");
+ assert.equal(getTaskDefinition("integration_audit").agentId,"integration_api");
+ for(const [type,definition] of Object.entries(TASK_DEFINITIONS)){
+  const agent=AGENT_DEFINITIONS.find(item=>item.id===definition.agentId);
+  assert.ok(agent);assert.equal(agent.status,"active");assert.ok(agent.capabilities.includes(definition.requiredCapability));assert.ok(agent.permissions.includes(definition.requiredPermission));
+ }
+ assert.throws(()=>getTaskDefinition("youtube_publish"),/Unsupported task type/);
 });
