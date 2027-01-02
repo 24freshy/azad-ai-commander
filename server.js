@@ -47,7 +47,7 @@ const modules = [
   { id: "youtube_skill_runner", name: "YouTube Agent Skill Runner", status: "not_installed", description: "The pinned isolated runner container is implemented and CI-tested; its worker host and encrypted Commander credentials are not yet configured." },
   { id: "open_generative_ai", name: "Open Generative AI", status: "missing_worker_connection", description: "The separate media studio has no authenticated service bridge connected." },
   { id: "sellbird", name: "Sellbird Sales Development", status: "missing_mcp_bridge", description: "Sellbird has no authenticated MCP bridge; prospect execution and mailbox actions are unavailable." },
-  { id: "azad_web_agent", name: "AZAD AI Web Agent", status: "planned", description: "Independent Playwright/Chromium worker code exists; worker connection, queue integration and end-to-end verification are pending." }
+  { id: "azad_web_agent", name: "AZAD AI Web Agent", status: "planned", description: "Independent Playwright/Chromium worker is deployed; encrypted connection and live browser verification are required before read-only queue activation." }
 ];
 const YOUTUBE_SKILL_REVISION = "e0ac1e7476e71bed780a6e2ae19a929e40146c87";
 const YOUTUBE_SKILL_TOOLS = ["hookscore", "scriptcheck", "title", "sourcekit", "deadair", "chapters", "retention", "shorts", "swipe"];
@@ -409,7 +409,7 @@ app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
     await tokenVault.saveSecret("AZAD_WEB_AGENT_WORKER_TESTED",verifiedAt);
     runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED=verifiedAt;
     await agentRuntime.setWebAgentOperational(true);
-    res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander queue integration is still pending."});
+    res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander PostgreSQL queue integration is ready; browser task execution is enabled only after this verified connection test."});
   } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"Worker verification failed.").slice(0,300)}); }
 });
 let aiTestInFlight = null;
