@@ -407,6 +407,7 @@ app.post("/api/integrations/azad-web-agent/test", async (req,res) => {
     const verifiedAt=new Date().toISOString();
     await tokenVault.saveSecret("AZAD_WEB_AGENT_WORKER_TESTED",verifiedAt);
     runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED=verifiedAt;
+    if(agentRuntime) await agentRuntime.setWebAgentOperational(true);
     res.json({ok:true,verified:true,worker:"AZAD AI Web Agent",browser:"Playwright Chromium",verifiedAt,smokeTest:{url:resultUrl,title:run.result.title,headings:run.result.headings.length,durationMs:run.durationMs},message:"Worker identity, authenticated request and real Playwright browser navigation were verified. Persistent Commander queue integration is still pending."});
   } catch(error) { res.status(502).json({ok:false,verified:false,error:String(error.message||"Worker verification failed.").slice(0,300)}); }
 });
@@ -641,7 +642,9 @@ app.post("/api/agent/chat", async (req,res) => {
   if (routedTask) {
     if (!agentRuntime) return res.status(503).json({ok:false,error:"Persistent task queue is not ready. The command was not queued."});
     try {
-      const task = await agentRuntime.enqueue(routedTask.taskType, {
+      const browserUrl = routedTask.taskType === "azad_web_browser_task" ? (message.match(/https:\/\/\S+/i)?.[0] || "") : "";
+      if (routedTask.taskType === "azad_web_browser_task" && !browserUrl) return res.status(400).json({ok:false,error:"Browser research command must include a public HTTPS URL."});
+      const task = await agentRuntime.enqueue(routedTask.taskType, routedTask.taskType === "azad_web_browser_task" ? {trigger:"natural_language_commander",originalCommand:message,url:browserUrl.replace(/[),.;]+$/,""),goal:message} : {
         trigger: "natural_language_commander",
         originalCommand: message,
         requestedAgent: routedTask.agent
@@ -799,6 +802,17 @@ async function runStartupAIProviderCheck(){
 async function initializeAgentRuntime(){
  if(!vaultOperational||!process.env.DATABASE_URL)return;
  const runtime=new AgentRuntime({connectionString:process.env.DATABASE_URL,handlers:{
+ azad_web_browser_task:async(payload={},context={})=>{
+  const base=secretValue("AZAD_WEB_AGENT_WORKER_URL"),token=secretValue("AZAD_WEB_AGENT_WORKER_TOKEN");
+  if(!base||!token||!runtimeSecrets.AZAD_WEB_AGENT_WORKER_TESTED)throw Error("AZAD Web Agent worker must pass the live encrypted-connection test before browser tasks can run.");
+  const target=String(payload.url||"").trim(),goal=String(payload.goal||payload.originalCommand||"").trim().slice(0,3000);
+  if(!target||goal.length<5)throw Error("Browser task requires a public HTTPS URL and a goal of at least 5 characters.");
+  const workerUrl=await validateExternalWorkerUrl(base);workerUrl.pathname="/v1/run";workerUrl.search="";workerUrl.hash="";
+  const response=await fetch(workerUrl.toString(),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url:target,goal,timeoutMs:Math.min(60000,Number(payload.timeoutMs)||30000),includeScreenshot:Boolean(payload.includeScreenshot)}),signal:context.signal});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data.ok!==true||data.status!=="completed"||!data.result||typeof data.result.title!=="string")throw Error(String(data.error||"Browser worker returned an invalid or unsuccessful result.").slice(0,500));
+  return {source:"AZAD AI Web Agent",browser:"Playwright Chromium",workerTaskId:data.taskId||null,url:data.result.url,title:data.result.title,goal:data.result.goal||goal,headings:Array.isArray(data.result.headings)?data.result.headings.slice(0,100):[],links:Array.isArray(data.result.links)?data.result.links.slice(0,100):[],text:String(data.result.text||"").slice(0,20000),...(payload.includeScreenshot&&typeof data.result.screenshotBase64==="string"?{screenshotBase64:data.result.screenshotBase64.slice(0,2200000)}:{}),durationMs:Number(data.durationMs)||0,verifiedAt:new Date().toISOString()};
+ },
  system_health_audit:async()=>({checkedAt:new Date().toISOString(),service:"AZAD AI COMMANDER",vault:vaultStatus(),google:{configured:googleConfigReady(),connected:Boolean(googleAccount)},ai:{geminiConfigured:Boolean(secretValue("GEMINI_API_KEY")),groqConfigured:Boolean(secretValue("GROQ_API_KEY")),testedProvider:runtimeSecrets.AI_PROVIDER_TESTED||null},modules:modules.map(({id,status})=>({id,status}))}),
  integration_audit:async()=>({checkedAt:new Date().toISOString(),integrations:integrations.map(x=>({id:x.id,name:x.name,configured:x.required.every(k=>Boolean(secretValue(k))),missing:x.required.filter(k=>!secretValue(k))}))}),
  youtube_analytics_report:async(payload={})=>{if(!googleAccount||!googleTokens)throw Error("Google account is not connected; authorize Google Analytics access first.");const endDate=String(payload.endDate||new Date(Date.now()-86400000).toISOString().slice(0,10)),startDate=String(payload.startDate||new Date(Date.now()-29*86400000).toISOString().slice(0,10));if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(startDate)||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(endDate)||startDate>endDate)throw Error("Invalid YouTube Analytics date range.");const token=await getGoogleAccessToken();const url=new URL("https://youtubeanalytics.googleapis.com/v2/reports");url.search=new URLSearchParams({ids:"channel==MINE",startDate,endDate,metrics:"views,estimatedMinutesWatched,subscribersGained,subscribersLost",dimensions:"day",sort:"day"}).toString();const data=await googleFetch(url.toString(),token);return {source:"YouTube Analytics API",startDate,endDate,headers:data.columnHeaders||[],rows:data.rows||[],rowCount:(data.rows||[]).length,verifiedAt:new Date().toISOString()};},
